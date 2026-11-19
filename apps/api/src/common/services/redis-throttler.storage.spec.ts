@@ -30,11 +30,12 @@ describe('RedisThrottlerStorage', () => {
       10,
       60_000,
     ]);
+    // Seconds, not ms: ThrottlerGuard puts these straight into Retry-After.
     expect(result).toEqual({
       totalHits: 11,
-      timeToExpire: 59_000,
+      timeToExpire: 59,
       isBlocked: true,
-      timeToBlockExpire: 60_000,
+      timeToBlockExpire: 60,
     });
   });
 
@@ -60,6 +61,16 @@ describe('RedisThrottlerStorage', () => {
       await vi.advanceTimersByTimeAsync(1000);
 
       await expect(pending).resolves.toMatchObject({ totalHits: 1, isBlocked: false });
+    });
+
+    it('skips Redis for a short while after a failure instead of retrying every request', async () => {
+      evalScript.mockRejectedValue(new Error('connection refused'));
+      const storage = new RedisThrottlerStorage();
+
+      await storage.increment('client-A', 60_000, 10, 60_000, 'default');
+      await storage.increment('client-A', 60_000, 10, 60_000, 'default');
+
+      expect(evalScript).toHaveBeenCalledOnce();
     });
 
     it('still enforces the limit while falling back', async () => {

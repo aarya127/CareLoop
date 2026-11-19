@@ -335,9 +335,17 @@ export class PatientAuthService {
   private async loadValidResetToken(rawToken: string) {
     const token = await prisma.patientPasswordResetToken.findUnique({
       where: { tokenHash: hashToken(rawToken) },
-      include: { patient: { select: { portalCredential: { select: { email: true } } } } },
+      include: {
+        patient: { select: { portalCredential: { select: { email: true, status: true } } } },
+      },
     });
-    if (!token || token.usedAt || !token.patient.portalCredential) {
+    // A credential disabled after the email was sent must not be revivable via the link.
+    if (
+      !token ||
+      token.usedAt ||
+      !token.patient.portalCredential ||
+      token.patient.portalCredential.status !== 'active'
+    ) {
       throw new NotFoundException('Reset link not found');
     }
     if (token.expiresAt.getTime() <= this.nowMs()) {
@@ -365,6 +373,12 @@ export class PatientAuthService {
     if (consumed.count !== 1) {
       throw new GoneException('This reset link has already been used');
     }
+
+    // Any other outstanding links must die with this reset, or they could undo it.
+    await prisma.patientPasswordResetToken.updateMany({
+      where: { patientId: token.patientId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
 
     await prisma.patientCredential.update({
       where: { patientId: token.patientId },

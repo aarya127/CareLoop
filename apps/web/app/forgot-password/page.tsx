@@ -8,22 +8,30 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setError('');
     try {
-      await fetch('/api/auth/forgot-password', {
+      const res = await fetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
       });
+      if (res.status === 429) {
+        const data = await res.json().catch(() => ({}));
+        setError(data?.error ?? 'Too many requests. Please wait a minute and try again.');
+        return;
+      }
+      setSubmitted(true);
     } catch {
       // Best-effort — the response is generic either way, so a network hiccup
       // still lands on the same "check your email" message.
+      setSubmitted(true);
     } finally {
       setIsSubmitting(false);
-      setSubmitted(true);
     }
   };
 
@@ -88,6 +96,8 @@ export default function ForgotPasswordPage() {
               </motion.button>
             </form>
           )}
+
+          {error && !submitted && <p className="mt-4 text-sm text-rose-600">{error}</p>}
 
           <p className="mt-6 text-sm text-slate-600">
             <a href="/login" className="font-medium text-[#2f4f89] hover:underline">

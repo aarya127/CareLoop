@@ -140,7 +140,7 @@ describe('PatientAuthService.resetPassword', () => {
       patientId: 'patient-1',
       usedAt: null,
       expiresAt: new Date(Date.now() + 60_000),
-      patient: { portalCredential: { email: 'jo@example.com' } },
+      patient: { portalCredential: { email: 'jo@example.com', status: 'active' } },
       ...overrides,
     };
   }
@@ -179,6 +179,32 @@ describe('PatientAuthService.resetPassword', () => {
     await expect(
       svc.resetPassword('orphaned-token', { password: 'longenough1' }, {}),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('rejects a token whose portal credential has been disabled', async () => {
+    mocks.tokenFindUnique.mockResolvedValue(
+      validToken({
+        patient: { portalCredential: { email: 'jo@example.com', status: 'disabled' } },
+      }),
+    );
+    const { svc } = service();
+
+    await expect(
+      svc.resetPassword('raw-token', { password: 'longenough1' }, {}),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(mocks.credentialUpdate).not.toHaveBeenCalled();
+  });
+
+  it('invalidates every other outstanding reset link for the patient', async () => {
+    mocks.tokenFindUnique.mockResolvedValue(validToken());
+    mocks.tokenUpdateMany.mockResolvedValue({ count: 1 });
+    const { svc } = service();
+
+    await svc.resetPassword('raw-token', { password: 'longenough1' }, {});
+
+    expect(mocks.tokenUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { patientId: 'patient-1', usedAt: null } }),
+    );
   });
 
   it('rejects a double-consume race where the token was used concurrently', async () => {

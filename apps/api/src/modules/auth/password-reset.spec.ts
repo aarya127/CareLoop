@@ -133,7 +133,7 @@ describe('AuthService.resetPassword', () => {
       userId: 'user-1',
       usedAt: null,
       expiresAt: new Date(Date.now() + 60_000),
-      user: { id: 'user-1', email: 'jo@example.com', practiceId: 'practice-A' },
+      user: { id: 'user-1', email: 'jo@example.com', practiceId: 'practice-A', status: 'active' },
       ...overrides,
     };
   }
@@ -163,6 +163,37 @@ describe('AuthService.resetPassword', () => {
     await expect(
       svc.resetPassword('expired-token', { password: 'longenough1' }, {}),
     ).rejects.toBeInstanceOf(GoneException);
+  });
+
+  it('rejects a token for an account deactivated after the email was sent', async () => {
+    mocks.tokenFindUnique.mockResolvedValue(
+      validToken({
+        user: {
+          id: 'user-1',
+          email: 'jo@example.com',
+          practiceId: 'practice-A',
+          status: 'disabled',
+        },
+      }),
+    );
+    const { svc } = service();
+
+    await expect(
+      svc.resetPassword('raw-token', { password: 'longenough1' }, {}),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(mocks.userUpdate).not.toHaveBeenCalled();
+  });
+
+  it('invalidates every other outstanding reset link for the user', async () => {
+    mocks.tokenFindUnique.mockResolvedValue(validToken());
+    mocks.tokenUpdateMany.mockResolvedValue({ count: 1 });
+    const { svc } = service();
+
+    await svc.resetPassword('raw-token', { password: 'longenough1' }, {});
+
+    expect(mocks.tokenUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'user-1', usedAt: null } }),
+    );
   });
 
   it('rejects a double-consume race where the token was used concurrently', async () => {

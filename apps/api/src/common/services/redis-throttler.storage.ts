@@ -5,6 +5,9 @@ import { getRedisClient } from '../../config/redis';
 
 const REDIS_TIMEOUT_MS = 1000;
 const FALLBACK_WARN_INTERVAL_MS = 60_000;
+// After a failure, skip Redis for this long so an outage doesn't add the full
+// REDIS_TIMEOUT_MS to every request.
+const REDIS_RETRY_AFTER_MS = 5_000;
 
 const INCREMENT_SCRIPT = `
 local blockTtl = redis.call('PTTL', KEYS[2])
@@ -46,6 +49,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
   private readonly logger = new Logger(RedisThrottlerStorage.name);
   private readonly fallback = new ThrottlerStorageService();
   private lastFallbackWarnAt = 0;
+  private redisRetryAt = 0;
 
   async increment(
     key: string,
@@ -54,10 +58,14 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     blockDuration: number,
     throttlerName: string,
   ): Promise<ThrottlerStorageRecord> {
+    if (Date.now() < this.redisRetryAt) {
+      return this.fallback.increment(key, ttl, limit, blockDuration, throttlerName);
+    }
     try {
       return await this.incrementInRedis(key, ttl, limit, blockDuration, throttlerName);
     } catch (err) {
       const now = Date.now();
+      this.redisRetryAt = now + REDIS_RETRY_AFTER_MS;
       if (now - this.lastFallbackWarnAt >= FALLBACK_WARN_INTERVAL_MS) {
         this.lastFallbackWarnAt = now;
         this.logger.warn(
@@ -86,13 +94,15 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
       redis.eval(INCREMENT_SCRIPT, 2, hitKey, blockKey, ttl, limit, blockDuration),
       REDIS_TIMEOUT_MS,
     )) as [number, number, number, number];
-    const [hits, timeToExpireMs, blocked, timeToBlockExpire] = result.map(Number);
+    const [hits, timeToExpireMs, blocked, timeToBlockExpireMs] = result.map(Number);
 
+    // ThrottlerGuard writes these straight into Retry-After / X-RateLimit-Reset,
+    // which are in seconds (the built-in in-memory storage also returns seconds).
     return {
       totalHits: hits,
-      timeToExpire: timeToExpireMs,
+      timeToExpire: Math.ceil(timeToExpireMs / 1000),
       isBlocked: blocked === 1,
-      timeToBlockExpire,
+      timeToBlockExpire: Math.ceil(timeToBlockExpireMs / 1000),
     };
   }
 }

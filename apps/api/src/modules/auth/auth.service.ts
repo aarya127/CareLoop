@@ -454,9 +454,10 @@ export class AuthService {
   private async loadValidResetToken(rawToken: string) {
     const token = await prisma.passwordResetToken.findUnique({
       where: { tokenHash: hashToken(rawToken) },
-      include: { user: { select: { id: true, email: true, practiceId: true } } },
+      include: { user: { select: { id: true, email: true, practiceId: true, status: true } } },
     });
-    if (!token || token.usedAt) {
+    // An account deactivated after the email was sent must not be revivable via the link.
+    if (!token || token.usedAt || token.user.status !== 'active') {
       throw new NotFoundException('Reset link not found');
     }
     if (token.expiresAt.getTime() <= this.nowMs()) {
@@ -484,6 +485,13 @@ export class AuthService {
     if (consumed.count !== 1) {
       throw new GoneException('This reset link has already been used');
     }
+
+    // Any other outstanding links (earlier requests, or an intercepted email)
+    // must die with this reset, or they could undo it within the TTL.
+    await prisma.passwordResetToken.updateMany({
+      where: { userId: token.userId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
 
     await prisma.user.update({
       where: { id: token.userId },
