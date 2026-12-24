@@ -11,11 +11,10 @@ import {
   Req,
   Res,
   UnauthorizedException,
-  UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { AuthGuard, RequireRole, RolesGuard } from '../../common/guards';
+import { RequireRole } from '../../common/guards';
 import { AuthService } from './auth.service';
 import { AUTH_ROLES } from './auth.constants';
 import { LoginDto } from './dto/login.dto';
@@ -112,7 +111,6 @@ export class AuthController {
    * disabled. Users are provisioned by an administrator or via an invite flow.
    */
   @RequireRole(AUTH_ROLES.ADMIN)
-  @UseGuards(RolesGuard)
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   async register(@Body() dto: RegisterDto, @Req() req: any) {
@@ -218,7 +216,6 @@ export class AuthController {
   }
 
   @Get('admin-overview')
-  @UseGuards(AuthGuard, RolesGuard)
   @RequireRole(AUTH_ROLES.ADMIN)
   async adminOverview(@Req() req: any) {
     // Scope to the admin's own practice — never a client-supplied practiceId.

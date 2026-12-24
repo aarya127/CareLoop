@@ -72,6 +72,13 @@ type PatientState =
   | { status: 'ready'; profile: PatientProfile; profileEditable: boolean }
   | { status: 'error'; reason: LoadFailure };
 
+const TAB_TRANSITION = {
+  initial: { opacity: 0, x: 20 },
+  animate: { opacity: 1, x: 0 },
+  exit: { opacity: 0, x: -20 },
+  transition: { duration: 0.2 },
+};
+
 const LOADING = { status: 'loading' } as const;
 
 const FAILURE_MESSAGES: Record<LoadFailure, string> = {
@@ -598,13 +605,7 @@ function PatientRecordContent() {
 
         <AnimatePresence mode="wait">
           {activeTab === 'overview' && (
-            <motion.div
-              key="overview"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="overview" {...TAB_TRANSITION}>
               <PatientOverview
                 profile={profile}
                 onUpdate={handleUpdateProfile}
@@ -619,25 +620,13 @@ function PatientRecordContent() {
           )}
 
           {activeTab === 'timeline' && (
-            <motion.div
-              key="timeline"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="timeline" {...TAB_TRANSITION}>
               <TimelinePanel patientId={profile.patient_id} />
             </motion.div>
           )}
 
           {activeTab === 'history' && (
-            <motion.div
-              key="history"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="history" {...TAB_TRANSITION}>
               <SectionGate state={historyState} label="the medical history" onRetry={reload}>
                 {(data) => (
                   <MedicalHistorySection
@@ -651,14 +640,7 @@ function PatientRecordContent() {
           )}
 
           {activeTab === 'treatments' && (
-            <motion.div
-              key="treatments"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-              className="p-6"
-            >
+            <motion.div key="treatments" {...TAB_TRANSITION} className="p-6">
               {/* Header row */}
               <div className="flex items-center justify-between mb-6">
                 <div>
@@ -858,25 +840,13 @@ function PatientRecordContent() {
           )}
 
           {activeTab === 'plans' && (
-            <motion.div
-              key="plans"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="plans" {...TAB_TRANSITION}>
               <TreatmentPlansPanel patientId={profile.patient_id} />
             </motion.div>
           )}
 
           {activeTab === 'charting' && (
-            <motion.div
-              key="charting"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="charting" {...TAB_TRANSITION}>
               <SectionGate state={chartState} label="the clinical chart" onRetry={reload}>
                 {(data) => (
                   <ClinicalChartingSection
@@ -890,13 +860,7 @@ function PatientRecordContent() {
           )}
 
           {activeTab === 'periodontal' && (
-            <motion.div
-              key="periodontal"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="periodontal" {...TAB_TRANSITION}>
               <SectionGate state={perioState} label="the periodontal records" onRetry={reload}>
                 {(data) => (
                   <PeriodontalRecordsSection
@@ -910,13 +874,7 @@ function PatientRecordContent() {
           )}
 
           {activeTab === 'imaging' && (
-            <motion.div
-              key="imaging"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="imaging" {...TAB_TRANSITION}>
               <SectionGate state={imagingState} label="imaging" onRetry={reload}>
                 {(data) => (
                   <RadiographicFilesSection
@@ -930,25 +888,13 @@ function PatientRecordContent() {
           )}
 
           {activeTab === 'encounters' && (
-            <motion.div
-              key="encounters"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="encounters" {...TAB_TRANSITION}>
               <EncountersPanel patientId={profile.patient_id} />
             </motion.div>
           )}
 
           {activeTab === 'documents' && (
-            <motion.div
-              key="documents"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
+            <motion.div key="documents" {...TAB_TRANSITION}>
               <SectionGate state={docsState} label="the documents" onRetry={reload}>
                 {(data) => (
                   <AdminDocumentsSection

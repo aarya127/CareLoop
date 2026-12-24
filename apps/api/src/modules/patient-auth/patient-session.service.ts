@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { prisma } from '@careloop/db';
 import { authConfig } from '../../config/auth';
 import { hashToken, hashUserAgent, randomToken } from '../auth/auth.utils';
+import { sessionCacheTtlSeconds } from '../auth/session.service';
 import { getRedisClient } from '../../config/redis';
 
 // Parallel to ../auth/session.service.ts, but for the patient-portal principal —
@@ -9,7 +10,6 @@ import { getRedisClient } from '../../config/redis';
 // the two principal types are kept structurally separate). Own Redis namespace
 // ("psess:") and own cookie (PATIENT_SESSION_COOKIE) so a patient session can
 // never be read as a staff one or vice versa.
-const PATIENT_SESSION_CACHE_TTL_SECONDS = 60;
 const PATIENT_SESSION_CACHE_VERSION = 'v1';
 
 function patientSessionCacheKey(tokenHash: string): string {
@@ -115,12 +115,7 @@ export class PatientSessionService {
       practiceId: credential.practiceId,
     };
 
-    const remainingMs =
-      Math.min(session.expiresAt.getTime(), session.idleExpiresAt.getTime()) - now.getTime();
-    const cacheTtl = Math.max(
-      0,
-      Math.min(PATIENT_SESSION_CACHE_TTL_SECONDS, Math.floor(remainingMs / 1000)),
-    );
+    const cacheTtl = sessionCacheTtlSeconds(session.expiresAt, session.idleExpiresAt, now);
     if (cacheTtl > 0) {
       try {
         const redis = getRedisClient();

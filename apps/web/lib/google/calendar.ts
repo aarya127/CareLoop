@@ -1,6 +1,7 @@
 import { google, calendar_v3 } from 'googleapis';
 import { getOAuthClientForUser } from './auth';
 import { prisma } from '@/lib/db/prisma';
+import { GoogleNotConnectedError } from '@/lib/http/api-error';
 
 export type NewAppointment = {
   id: string;
@@ -41,7 +42,7 @@ function toGoogleEvent(appt: NewAppointment): calendar_v3.Schema$Event {
 
 export async function listCalendars(userId: string) {
   const auth = await getOAuthClientForUser(userId);
-  if (!auth) throw new Error('No Google connection for user');
+  if (!auth) throw new GoogleNotConnectedError();
   const cal = google.calendar({ version: 'v3', auth: auth.client });
   const res = await cal.calendarList.list();
   return res.data.items || [];
@@ -54,13 +55,14 @@ export async function listEvents(
   timeMax: string,
 ) {
   const auth = await getOAuthClientForUser(userId, calendarId);
-  if (!auth) throw new Error('No Google connection for user');
+  if (!auth) throw new GoogleNotConnectedError();
   const cal = google.calendar({ version: 'v3', auth: auth.client });
   const res = await cal.events.list({
     calendarId,
     timeMin,
     timeMax,
     singleEvents: true,
+    maxResults: 2500, // Google's limit; its default of 250 can cut off a busy month
     orderBy: 'startTime',
   });
   return res.data.items || [];
@@ -68,7 +70,7 @@ export async function listEvents(
 
 export async function insertEvent(userId: string, appt: NewAppointment) {
   const auth = await getOAuthClientForUser(userId, appt.calendarId);
-  if (!auth) throw new Error('No Google connection for user');
+  if (!auth) throw new GoogleNotConnectedError();
   const cal = google.calendar({ version: 'v3', auth: auth.client });
   const reqBody = toGoogleEvent(appt);
   const res = await cal.events.insert({
@@ -86,7 +88,7 @@ export async function updateEvent(
   appt: Partial<NewAppointment> & { timeZone: string },
 ) {
   const auth = await getOAuthClientForUser(userId, calendarId);
-  if (!auth) throw new Error('No Google connection for user');
+  if (!auth) throw new GoogleNotConnectedError();
   const cal = google.calendar({ version: 'v3', auth: auth.client });
   const patch: calendar_v3.Schema$Event = {};
   if (appt.title !== undefined) patch.summary = appt.title;
@@ -111,7 +113,7 @@ export async function updateEvent(
 
 export async function deleteEvent(userId: string, calendarId: string, eventId: string) {
   const auth = await getOAuthClientForUser(userId, calendarId);
-  if (!auth) throw new Error('No Google connection for user');
+  if (!auth) throw new GoogleNotConnectedError();
   const cal = google.calendar({ version: 'v3', auth: auth.client });
   await cal.events.delete({ calendarId, eventId });
 }
@@ -124,7 +126,7 @@ export async function freebusy(
   timeZone: string,
 ) {
   const auth = await getOAuthClientForUser(userId);
-  if (!auth) throw new Error('No Google connection for user');
+  if (!auth) throw new GoogleNotConnectedError();
   const cal = google.calendar({ version: 'v3', auth: auth.client });
   const res = await cal.freebusy.query({ requestBody: { timeMin, timeMax, items, timeZone } });
   return res.data;
@@ -137,7 +139,7 @@ export async function stopChannel(
   channelId: string,
 ) {
   const auth = await getOAuthClientForUser(userId, calendarId);
-  if (!auth) throw new Error('No Google connection for user');
+  if (!auth) throw new GoogleNotConnectedError();
   const cal = google.calendar({ version: 'v3', auth: auth.client });
   await cal.channels.stop({ requestBody: { id: channelId, resourceId } });
 }

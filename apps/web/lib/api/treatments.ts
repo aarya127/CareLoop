@@ -1,5 +1,4 @@
-import { PUBLIC_API_URL as BASE } from '../config/api-client';
-import { ApiError } from '../http/api-error';
+import { apiFetch } from '../http/api-fetch';
 
 export interface TreatmentRecord {
   id: string;
@@ -56,20 +55,6 @@ export const STATUS_COLORS: Record<string, string> = {
   completed: 'bg-green-100 text-green-700',
   cancelled: 'bg-gray-100 text-gray-500',
 };
-
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    ...init,
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText);
-    throw new ApiError(`API ${path} → ${res.status}: ${text}`, res.status);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
 
 export const treatmentsApi = {
   list(params: {

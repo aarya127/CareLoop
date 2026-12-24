@@ -1,7 +1,7 @@
-import { PUBLIC_API_URL as BASE } from '../config/api-client';
+import { apiFetch } from '../http/api-fetch';
 
 export type ReminderChannel = 'sms' | 'email' | 'push';
-export type ReminderStatus = 'pending' | 'sent' | 'failed' | 'cancelled' | 'completed';
+export type ReminderStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled' | 'completed';
 
 export interface Reminder {
   id: string;
@@ -44,7 +44,8 @@ export interface ScheduleReminderInput {
   appointmentId?: string;
   channel: ReminderChannel;
   type: string;
-  to: string;
+  /** Left out for SMS, the patient's number on file is used. */
+  to?: string;
   subject?: string;
   body: string;
   scheduledAt: string;
@@ -53,6 +54,7 @@ export interface ScheduleReminderInput {
 
 export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
   pending: 'Scheduled',
+  sending: 'Sending',
   sent: 'Sent',
   failed: 'Failed',
   cancelled: 'Cancelled',
@@ -61,30 +63,17 @@ export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
 
 export const REMINDER_STATUS_COLORS: Record<ReminderStatus, string> = {
   pending: 'bg-blue-100 text-blue-700',
+  sending: 'bg-blue-100 text-blue-700',
   sent: 'bg-green-100 text-green-700',
   failed: 'bg-red-100 text-red-600',
   cancelled: 'bg-gray-100 text-gray-500',
   completed: 'bg-green-100 text-green-700',
 };
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    ...init,
-    // The API rejects a JSON content type with no body (send, complete, cancel).
-    headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error((err as { message?: string }).message ?? res.statusText);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
-
 export const remindersApi = {
-  forAppointment: (appointmentId: string) =>
-    apiFetch<Reminder[]>(`/reminders/appointment/${appointmentId}`),
+  /** The latest reminder for each appointment starting in the window. */
+  latestByAppointment: (window: { from: string; to: string }) =>
+    apiFetch<Reminder[]>(`/reminders/by-appointment?${new URLSearchParams(window)}`),
 
   overdueForPatient: (patientId: string) =>
     apiFetch<OverdueTask[]>(`/reminders/patient/${encodeURIComponent(patientId)}/overdue`),

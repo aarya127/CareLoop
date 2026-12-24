@@ -26,14 +26,16 @@ import { ClaimsModule } from './modules/claims/claims.module';
 import { JobsModule } from './jobs/jobs.module';
 import { SessionAuthGuard } from './common/guards/session-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { rateLimitKey } from './common/security/rate-limit-key';
 import { IdempotencyService } from './common/services/idempotency.service';
 
 @Module({
   imports: [
-    // Global rate limiting: 100 req/min per IP by default; login overrides to 10/min.
-    // RedisThrottlerStorage ensures counters are shared across all API replicas
-    // so rate limits are enforced per-IP globally, not per-instance.
+    // Global rate limiting: 100 req/min per route by default; login overrides to 10/min.
+    // Counted per signed-in user, or per IP when signed out (see rateLimitKey).
+    // RedisThrottlerStorage ensures counters are shared across all API replicas.
     ThrottlerModule.forRoot({
+      getTracker: rateLimitKey,
       throttlers: [{ ttl: 60000, limit: 100 }],
       storage: new RedisThrottlerStorage(),
     }),

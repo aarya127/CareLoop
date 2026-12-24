@@ -1,10 +1,4 @@
-import { PUBLIC_API_URL as BASE } from '../config/api-client';
-
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { credentials: 'include' });
-  if (!res.ok) throw new Error(`Analytics API error: ${res.status}`);
-  return res.json() as Promise<T>;
-}
+import { apiFetch } from '../http/api-fetch';
 
 export interface CoreMetrics {
   noShowRatePct: number;
@@ -102,21 +96,46 @@ export interface PatientStatsResponse {
 }
 
 // The API scopes analytics to the signed-in user's practice; no practice id is sent.
+/** GET /auth/admin-overview */
+export interface AdminOverview {
+  users: {
+    total: number;
+    active: number;
+    newThisMonth: number;
+    leftThisMonth: number;
+    monthlyGrowthPct: number;
+    leftReasons: Array<{ reason: string; count: number }>;
+  };
+  patients: {
+    total: number;
+    newThisMonth: number;
+  };
+  appointments: {
+    thisMonth: number;
+    completedThisMonth: number;
+    completionRatePct: number;
+  };
+  activity: {
+    transcriptsThisMonth: number;
+    conversationsThisMonth: number;
+  };
+}
+
 function qs(rangeDays: number) {
   return `?rangeDays=${rangeDays}`;
 }
 
 export const analyticsApi = {
-  overview: (rangeDays = 30) => get<OverviewResponse>(`/analytics/overview${qs(rangeDays)}`),
+  overview: (rangeDays = 30) => apiFetch<OverviewResponse>(`/analytics/overview${qs(rangeDays)}`),
 
-  kpis: (rangeDays = 30) => get<KpisResponse>(`/analytics/kpis${qs(rangeDays)}`),
+  kpis: (rangeDays = 30) => apiFetch<KpisResponse>(`/analytics/kpis${qs(rangeDays)}`),
 
   appointments: (rangeDays = 30) =>
-    get<AppointmentStatsResponse>(`/analytics/appointments${qs(rangeDays)}`),
+    apiFetch<AppointmentStatsResponse>(`/analytics/appointments${qs(rangeDays)}`),
 
-  payments: (rangeDays = 30) => get<PaymentsResponse>(`/analytics/payments${qs(rangeDays)}`),
+  payments: (rangeDays = 30) => apiFetch<PaymentsResponse>(`/analytics/payments${qs(rangeDays)}`),
 
-  noShow: (rangeDays = 30) => get<NoShowTrendResponse>(`/analytics/no-show${qs(rangeDays)}`),
+  noShow: (rangeDays = 30) => apiFetch<NoShowTrendResponse>(`/analytics/no-show${qs(rangeDays)}`),
 
-  patients: () => get<PatientStatsResponse>('/analytics/patients'),
+  patients: () => apiFetch<PatientStatsResponse>('/analytics/patients'),
 };

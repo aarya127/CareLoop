@@ -20,9 +20,12 @@ export class MessagingService {
     patientId: string,
     appointmentId?: string,
     reminderId?: string,
-  ): Promise<void> {
+  ): Promise<{ phoneE164: string | null }> {
     const [patient, appointment, reminder] = await Promise.all([
-      prisma.patient.findFirst({ where: { id: patientId, practiceId }, select: { id: true } }),
+      prisma.patient.findFirst({
+        where: { id: patientId, practiceId },
+        select: { phoneE164: true },
+      }),
       appointmentId
         ? prisma.appointment.findFirst({
             where: { id: appointmentId, patientId, practiceId },
@@ -39,6 +42,7 @@ export class MessagingService {
     if (!patient) throw new NotFoundException(`Patient ${patientId} not found`);
     if (!appointment) throw new BadRequestException('Appointment is not valid for this patient');
     if (!reminder) throw new BadRequestException('Reminder is not valid for this patient');
+    return patient;
   }
 
   private validateDestination(channel: 'sms' | 'email', to: string): void {
@@ -106,12 +110,24 @@ export class MessagingService {
    */
   async scheduleReminder(practiceId: string, dto: ScheduleReminderDto) {
     const scheduledAt = new Date(dto.scheduledAt);
-    await this.assertDeliveryReferences(practiceId, dto.patientId, dto.appointmentId);
-    this.validateDestination(dto.channel, dto.to);
+    const patient = await this.assertDeliveryReferences(
+      practiceId,
+      dto.patientId,
+      dto.appointmentId,
+    );
+    const to = dto.to || (dto.channel === 'sms' ? patient.phoneE164 : null);
+    if (!to) {
+      throw new BadRequestException(
+        dto.channel === 'sms'
+          ? 'This patient has no phone number on file'
+          : 'An email address is required',
+      );
+    }
+    this.validateDestination(dto.channel, to);
     const delayMs = Math.max(0, scheduledAt.getTime() - Date.now());
     const metadata = {
       ...(dto.metadata ?? {}),
-      to: dto.to,
+      to,
       subject: dto.subject,
       body: dto.body,
     };
@@ -135,7 +151,7 @@ export class MessagingService {
         practiceId,
         reminderId: reminder.id,
         channel: dto.channel,
-        to: dto.to,
+        to,
         reminderType: dto.channel, // backward compat
         content: dto.body,
       },

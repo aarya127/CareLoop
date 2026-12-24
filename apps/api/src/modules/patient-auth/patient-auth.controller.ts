@@ -24,10 +24,17 @@ import {
   PatientResetPasswordDto,
 } from './dto';
 import { RequireRole } from '../../common/guards';
+import { patientSessionRateLimitKey } from '../../common/security/rate-limit-key';
 import { Public } from '../../common/decorators';
 import { FRONT_OFFICE_ROLES } from '../auth/auth.constants';
 import { PATIENT_SESSION_COOKIE } from './patient-auth.constants';
 import { clearPatientSessionCookie, setPatientSessionCookie } from './patient-session-cookie';
+
+// The global rate limit counts by staff user, and these requests all arrive from the
+// web server, so patients would otherwise share one allowance.
+const PER_PATIENT_SESSION = {
+  default: { limit: 100, ttl: 60000, getTracker: patientSessionRateLimitKey },
+};
 
 // Every route here is @Public() because SessionAuthGuard (the staff guard) is
 // global via APP_GUARD and would otherwise 401 these before they run — even the
@@ -142,6 +149,7 @@ export class PatientAuthController {
 
   @Public()
   @UseGuards(PatientAuthGuard)
+  @Throttle(PER_PATIENT_SESSION)
   @Get('me')
   async me(@Req() req: any) {
     const token = req.patientSessionToken ?? req.cookies?.[PATIENT_SESSION_COOKIE];
@@ -153,6 +161,7 @@ export class PatientAuthController {
   /** The signed-in patient's own overdue tasks. Identity comes only from the session. */
   @Public()
   @UseGuards(PatientAuthGuard)
+  @Throttle(PER_PATIENT_SESSION)
   @Get('alerts')
   alerts(@Req() req: { patient: { practiceId: string; patientId: string } }) {
     return this.reminders.findOverdueAlerts(req.patient.practiceId, req.patient.patientId);

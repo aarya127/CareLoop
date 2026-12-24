@@ -35,6 +35,11 @@ export class ReminderHistoryQueryDto {
   offset: number = 0;
 }
 
+export class AppointmentWindowDto {
+  @IsDateString() from!: string;
+  @IsDateString() to!: string;
+}
+
 export class CreateReminderDto {
   @IsString()
   patientId!: string;

@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Patch, Param, Body, Query, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { RemindersService } from './reminders.service';
-import { CreateReminderDto, ReminderHistoryQueryDto } from './dto';
+import { AppointmentWindowDto, CreateReminderDto, ReminderHistoryQueryDto } from './dto';
 
 @Controller('reminders')
 export class RemindersController {
@@ -21,6 +21,12 @@ export class RemindersController {
   @Get('patient/:patientId/overdue')
   findOverdue(@Param('patientId') patientId: string, @Req() req: any) {
     return this.remindersService.findOverdueAlerts(req.user.practiceId, patientId);
+  }
+
+  /** Latest reminder for each appointment starting in the window. */
+  @Get('by-appointment')
+  findLatestByAppointment(@Query() query: AppointmentWindowDto, @Req() req: any) {
+    return this.remindersService.findLatestByAppointment(req.user.practiceId, query);
   }
 
   @Get('appointment/:appointmentId')

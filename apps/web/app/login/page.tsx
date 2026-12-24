@@ -1,54 +1,25 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { AuthLink } from '@/components/auth/auth-ui';
+import { LoginForm } from '@/components/auth/login-form';
 import { useAuth } from '@/lib/auth/auth-context';
-import { Lock, Mail, Eye, EyeOff, Sparkles, ShieldCheck, ChevronRight } from 'lucide-react';
+import { Sparkles, ShieldCheck } from 'lucide-react';
 import { motion } from 'framer-motion';
 
+function describeError(message: string): string {
+  if (/failed to fetch|networkerror|cors/i.test(message)) {
+    return 'Unable to reach authentication API. Ensure API is running on port 3001 and web/api origins are allowed.';
+  }
+  const text = message
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const short = text.length > 220 ? `${text.slice(0, 220)}...` : text;
+  return short || 'Login failed. Please try again.';
+}
+
 export default function LoginPage() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const router = useRouter();
   const { login } = useAuth();
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-    setError('');
-
-    try {
-      await login(email, password);
-      router.push('/admin');
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Login failed';
-      const lower = message.toLowerCase();
-      const sanitized = message
-        .replace(/<[^>]*>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      const shortMessage = sanitized.length > 220 ? `${sanitized.slice(0, 220)}...` : sanitized;
-
-      if (
-        lower.includes('failed to fetch') ||
-        lower.includes('networkerror') ||
-        lower.includes('cors')
-      ) {
-        setError(
-          'Unable to reach authentication API. Ensure API is running on port 3001 and web/api origins are allowed.',
-        );
-      } else if (lower.includes('401') || lower.includes('invalid credentials')) {
-        setError('Invalid email or password. Please try again.');
-      } else {
-        setError(shortMessage || 'Login failed. Please try again.');
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#f4f6fb]">
@@ -87,83 +58,17 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-5">
-            <div>
-              <label htmlFor="email" className="mb-2 block text-sm font-medium text-slate-700">
-                Work Email
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  placeholder="admin@demo.careloop"
-                  className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-12 pr-4 text-slate-900 outline-none transition focus:border-[#3e8ba8] focus:ring-2 focus:ring-[#99d6e4]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <label htmlFor="password" className="block text-sm font-medium text-slate-700">
-                  Password
-                </label>
-                <a
-                  href="/forgot-password"
-                  className="text-xs font-medium text-[#2f4f89] hover:underline"
-                >
-                  Forgot password?
-                </a>
-              </div>
-              <div className="relative">
-                <Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  placeholder="Enter your password"
-                  className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-12 pr-12 text-slate-900 outline-none transition focus:border-[#3e8ba8] focus:ring-2 focus:ring-[#99d6e4]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
-                >
-                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                {error}
-              </div>
-            )}
-
-            <motion.button
-              whileHover={{ scale: 1.01 }}
-              whileTap={{ scale: 0.99 }}
-              disabled={isSubmitting}
-              type="submit"
-              className="group flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isSubmitting ? 'Signing in...' : 'Sign In'}
-              {!isSubmitting && (
-                <ChevronRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
-              )}
-            </motion.button>
-          </form>
+          <LoginForm
+            login={login}
+            redirectTo="/admin"
+            forgotHref="/forgot-password"
+            emailLabel="Work Email"
+            emailPlaceholder="admin@demo.careloop"
+            describeError={describeError}
+          />
 
           <p className="mt-6 text-sm text-slate-600">
-            New practice?{' '}
-            <a href="/signup" className="font-medium text-[#2f4f89] hover:underline">
-              Create an account
-            </a>
+            New practice? <AuthLink href="/signup">Create an account</AuthLink>
           </p>
         </motion.section>
 

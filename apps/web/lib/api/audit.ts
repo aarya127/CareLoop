@@ -1,10 +1,4 @@
-import { PUBLIC_API_URL as BASE } from '../config/api-client';
-
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { credentials: 'include' });
-  if (!res.ok) throw new Error(`Audit API error: ${res.status}`);
-  return res.json() as Promise<T>;
-}
+import { apiFetch } from '../http/api-fetch';
 
 export interface AuditLogEntry {
   id: string;
@@ -50,6 +44,6 @@ export const auditApi = {
     if (filters.limit != null) params.set('limit', String(filters.limit));
     if (filters.offset != null) params.set('offset', String(filters.offset));
     const qs = params.toString();
-    return get<AuditLogResponse>(`/audit${qs ? `?${qs}` : ''}`);
+    return apiFetch<AuditLogResponse>(`/audit${qs ? `?${qs}` : ''}`);
   },
 };

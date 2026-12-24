@@ -33,9 +33,19 @@ export class AppointmentsRepository {
     }
     return prisma.appointment.findMany({
       where,
-      orderBy: { start: 'asc' },
+      // id breaks ties, so paging never repeats or skips appointments that start together.
+      orderBy: [{ start: 'asc' }, { id: 'asc' }],
       take: query.limit ?? 200,
       skip: query.offset ?? 0,
+    });
+  }
+
+  /** Providers who can be booked. */
+  async findActiveProviders(practiceId: string) {
+    return prisma.provider.findMany({
+      where: { practiceId, isActive: true },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
     });
   }
 

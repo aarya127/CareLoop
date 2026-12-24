@@ -11,11 +11,22 @@ import {
   MinLength,
 } from 'class-validator';
 
+const PATIENT_SORTS = ['name', 'age', 'nextAppointment', 'lastVisit'] as const;
+export type PatientSort = (typeof PATIENT_SORTS)[number];
+
 export class ListPatientsQueryDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  @IsOptional()
+  @IsIn(PATIENT_SORTS)
+  sort: PatientSort = 'name';
+
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  direction: 'asc' | 'desc' = 'asc';
 
   @IsOptional()
   @Type(() => Number)

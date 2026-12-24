@@ -1,21 +1,7 @@
 // Typed client for the Treatment Plans API (grouped planned procedures with a
 // running estimate and an acceptance step). Session cookie via credentials.
 
-import { PUBLIC_API_URL as BASE } from '../config/api-client';
-
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    ...init,
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${path} → ${res.status}: ${text}`);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
+import { apiFetch } from '../http/api-fetch';
 
 export interface TreatmentPlanItem {
   id: string;

@@ -1,4 +1,4 @@
-import { PUBLIC_API_URL as BASE } from '../config/api-client';
+import { apiFetch } from '../http/api-fetch';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -117,30 +117,6 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   check: 'Check',
   ach: 'ACH',
 };
-
-// ---------------------------------------------------------------------------
-// Fetch helper
-// ---------------------------------------------------------------------------
-
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
-    credentials: 'include',
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error((err as { message?: string }).message ?? res.statusText);
-  }
-
-  // 204 no-content
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
 
 // ---------------------------------------------------------------------------
 // Invoices API

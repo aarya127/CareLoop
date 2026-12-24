@@ -4,7 +4,7 @@ import { prisma } from '../../config/database';
 import { enqueueAppointmentReminder } from '../../jobs/producers';
 import { MessagingService } from '../messaging/messaging.service';
 import { renderReminder } from '../messaging/templates';
-import { CreateReminderDto, ReminderHistoryQueryDto } from './dto';
+import { AppointmentWindowDto, CreateReminderDto, ReminderHistoryQueryDto } from './dto';
 
 @Injectable()
 export class RemindersService {
@@ -28,6 +28,33 @@ export class RemindersService {
     return prisma.reminder.findMany({
       where: { appointmentId, practiceId },
       orderBy: { scheduledAt: 'asc' },
+    });
+  }
+
+  /** One query for a whole appointment list. Leaves out `metadata` (addresses and bodies). */
+  async findLatestByAppointment(practiceId: string, { from, to }: AppointmentWindowDto) {
+    return prisma.reminder.findMany({
+      where: {
+        practiceId,
+        appointment: { practiceId, start: { gte: new Date(from), lte: new Date(to) } },
+      },
+      distinct: ['appointmentId'],
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        practiceId: true,
+        patientId: true,
+        appointmentId: true,
+        channel: true,
+        type: true,
+        status: true,
+        scheduledAt: true,
+        sentAt: true,
+        failReason: true,
+        retryCount: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
   }
 

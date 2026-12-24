@@ -13,6 +13,7 @@ import {
   BarChart,
   Bar,
 } from 'recharts';
+import type { AdminOverview } from '@/lib/api/analytics';
 
 type KpiRow = {
   id: number;
@@ -38,30 +39,6 @@ type ApiPayload = {
   };
   timeline: KpiRow[];
   recentCalls: RecentCall[];
-};
-
-type AdminOverview = {
-  users: {
-    total: number;
-    active: number;
-    newThisMonth: number;
-    leftThisMonth: number;
-    monthlyGrowthPct: number;
-    leftReasons: Array<{ reason: string; count: number }>;
-  };
-  patients: {
-    total: number;
-    newThisMonth: number;
-  };
-  appointments: {
-    thisMonth: number;
-    completedThisMonth: number;
-    completionRatePct: number;
-  };
-  activity: {
-    transcriptsThisMonth: number;
-    conversationsThisMonth: number;
-  };
 };
 
 type DecisionAction = {

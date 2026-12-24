@@ -1,7 +1,3 @@
-// Unified session cookie name — must match SESSION_COOKIE in session.service.ts
-// and the web app (cl_session). Previously 'careloop_session', which was never
-// set on login, so AuthGuard-protected routes always 401'd.
-export const AUTH_SESSION_COOKIE = 'cl_session';
 export const AUTH_SERVICE_ACCOUNT_HEADER = 'x-careloop-service-account';
 
 export const AUTH_ROLES = {

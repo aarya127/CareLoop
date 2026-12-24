@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Search,
@@ -18,6 +18,9 @@ import {
   X,
 } from 'lucide-react';
 import { PUBLIC_API_URL } from '@/lib/config/api-client';
+import { apiFetch } from '@/lib/http/api-fetch';
+
+const PAGE_SIZE = 50;
 
 type SortField = 'name' | 'age' | 'nextAppointment' | 'lastVisit';
 type SortDirection = 'asc' | 'desc';
@@ -48,7 +51,10 @@ interface AdminPatientCard {
 export default function AdminPatientsPage() {
   const router = useRouter();
   const apiBaseUrl = PUBLIC_API_URL;
+  const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(0);
+  const [totalPatients, setTotalPatients] = useState(0);
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [allPatients, setAllPatients] = useState<AdminPatientCard[]>([]);
@@ -72,98 +78,63 @@ export default function AdminPatientsPage() {
     patientType: 'existing',
   });
 
+  // Search, sort and paging happen in the database, so they cover every patient.
+  const latestRequest = useRef(0);
   const loadPatients = React.useCallback(async () => {
+    const request = ++latestRequest.current;
     setIsPatientsLoading(true);
     setPatientsError('');
     try {
-      const res = await fetch(`${apiBaseUrl}/patients`, {
-        credentials: 'include',
+      const query = new URLSearchParams({
+        search: searchTerm.trim(),
+        sort: sortField,
+        direction: sortDirection,
+        limit: String(PAGE_SIZE),
+        offset: String(page * PAGE_SIZE),
       });
-      const json = (await res.json()) as AdminPatientCard[];
-
-      if (!res.ok) {
-        throw new Error('Failed to load patients');
-      }
-
-      setAllPatients(Array.isArray(json) ? json : []);
+      const result = await apiFetch<{ rows: AdminPatientCard[]; total: number }>(
+        `/patients?${query}`,
+      );
+      if (request !== latestRequest.current) return; // a newer search has replaced this one
+      setAllPatients(result.rows);
+      setTotalPatients(result.total);
     } catch {
+      if (request !== latestRequest.current) return;
       setPatientsError('Unable to load patients from database.');
       setAllPatients([]);
-    } finally {
-      setIsPatientsLoading(false);
+      setTotalPatients(0);
     }
-  }, [apiBaseUrl]);
+    setIsPatientsLoading(false);
+  }, [searchTerm, sortField, sortDirection, page]);
+
+  // Wait for a pause in typing before searching.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchTerm(searchInput);
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   useEffect(() => {
-    let mounted = true;
-
-    loadPatients();
-
-    return () => {
-      mounted = false;
-    };
+    void loadPatients();
   }, [loadPatients]);
 
   // Get unique doctors for filter
   const uniqueDoctors = Array.from(new Set(allPatients.map((p) => p.primary_doctor_name)));
 
-  // Filter and sort patients
-  const filteredAndSortedPatients = useMemo(() => {
-    let result = allPatients.filter((patient) => {
-      // Search filter
-      const searchLower = searchTerm.toLowerCase();
-      const matchesSearch =
-        !searchTerm ||
-        patient.first_name.toLowerCase().includes(searchLower) ||
-        patient.last_name.toLowerCase().includes(searchLower) ||
-        patient.email.toLowerCase().includes(searchLower) ||
-        patient.phone.includes(searchTerm);
-
-      if (!matchesSearch) return false;
-
-      // Flag filters
-      if (filters.hasAllergies && !patient.has_allergies) return false;
-      if (filters.requiresPreMed && !patient.requires_pre_medication) return false;
-      if (filters.hasBalance && !patient.has_outstanding_balance) return false;
-
-      // Doctor filter
-      if (filters.doctors.length > 0 && !filters.doctors.includes(patient.primary_doctor_name)) {
-        return false;
-      }
-
-      return true;
-    });
-
-    // Sort
-    result.sort((a, b) => {
-      let compareValue = 0;
-
-      switch (sortField) {
-        case 'name':
-          compareValue = `${a.first_name} ${a.last_name}`.localeCompare(
-            `${b.first_name} ${b.last_name}`,
-          );
-          break;
-        case 'age':
-          compareValue = a.age - b.age;
-          break;
-        case 'nextAppointment':
-          const aNext = a.next_appointment_date || '9999-12-31';
-          const bNext = b.next_appointment_date || '9999-12-31';
-          compareValue = aNext.localeCompare(bNext);
-          break;
-        case 'lastVisit':
-          const aLast = a.last_visit_date || '0000-00-00';
-          const bLast = b.last_visit_date || '0000-00-00';
-          compareValue = aLast.localeCompare(bLast);
-          break;
-      }
-
-      return sortDirection === 'asc' ? compareValue : -compareValue;
-    });
-
-    return result;
-  }, [allPatients, searchTerm, sortField, sortDirection, filters]);
+  const visiblePatients = useMemo(
+    () =>
+      allPatients.filter((patient) => {
+        if (filters.hasAllergies && !patient.has_allergies) return false;
+        if (filters.requiresPreMed && !patient.requires_pre_medication) return false;
+        if (filters.hasBalance && !patient.has_outstanding_balance) return false;
+        return (
+          filters.doctors.length === 0 || filters.doctors.includes(patient.primary_doctor_name)
+        );
+      }),
+    [allPatients, filters],
+  );
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -183,12 +154,13 @@ export default function AdminPatientsPage() {
     }));
   };
 
-  const formatDate = (dateStr: string | undefined) => {
+  const formatDate = (dateStr: string | null | undefined, timeZone?: string) => {
     if (!dateStr) return 'N/A';
     return new Date(dateStr).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
+      timeZone,
     });
   };
 
@@ -263,7 +235,9 @@ export default function AdminPatientsPage() {
           <p className="text-gray-600 mt-2">
             {isPatientsLoading
               ? 'Loading patients from database...'
-              : `Showing ${filteredAndSortedPatients.length} of ${allPatients.length} patients`}
+              : totalPatients === 0
+                ? 'No patients to show'
+                : `Showing ${page * PAGE_SIZE + 1}–${page * PAGE_SIZE + allPatients.length} of ${totalPatients} patients`}
           </p>
           {patientsError && <p className="text-red-600 text-sm mt-2">{patientsError}</p>}
         </div>
@@ -290,9 +264,9 @@ export default function AdminPatientsPage() {
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input
               type="text"
-              placeholder="Search by name, email, or phone..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search by name or phone..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
               className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
             />
           </div>
@@ -322,6 +296,7 @@ export default function AdminPatientsPage() {
             const [field, direction] = e.target.value.split('-') as [SortField, SortDirection];
             setSortField(field);
             setSortDirection(direction);
+            setPage(0);
           }}
           className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
         >
@@ -366,7 +341,7 @@ export default function AdminPatientsPage() {
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {filteredAndSortedPatients.map((patient) => (
+              {visiblePatients.map((patient) => (
                 <tr
                   key={patient.id}
                   className="hover:bg-gray-50 transition-colors cursor-pointer"
@@ -384,7 +359,7 @@ export default function AdminPatientsPage() {
                           {patient.first_name} {patient.last_name}
                         </div>
                         <div className="text-sm text-gray-500">
-                          {patient.age} years • DOB: {formatDate(patient.date_of_birth)}
+                          {patient.age} years • DOB: {formatDate(patient.date_of_birth, 'UTC')}
                         </div>
                       </div>
                     </div>
@@ -487,7 +462,7 @@ export default function AdminPatientsPage() {
         </div>
 
         {/* Empty State */}
-        {filteredAndSortedPatients.length === 0 && (
+        {!isPatientsLoading && !patientsError && visiblePatients.length === 0 && (
           <div className="text-center py-12">
             <User className="w-12 h-12 text-gray-400 mx-auto mb-4" />
             <p className="text-gray-600 font-medium">No patients found</p>
@@ -495,6 +470,28 @@ export default function AdminPatientsPage() {
           </div>
         )}
       </div>
+
+      {totalPatients > PAGE_SIZE && (
+        <div className="flex items-center justify-end gap-3 text-sm text-gray-600">
+          <button
+            onClick={() => setPage((p) => p - 1)}
+            disabled={page === 0 || isPatientsLoading}
+            className="rounded-lg border border-gray-300 px-4 py-2 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Previous
+          </button>
+          <span>
+            Page {page + 1} of {Math.ceil(totalPatients / PAGE_SIZE)}
+          </span>
+          <button
+            onClick={() => setPage((p) => p + 1)}
+            disabled={(page + 1) * PAGE_SIZE >= totalPatients || isPatientsLoading}
+            className="rounded-lg border border-gray-300 px-4 py-2 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Next
+          </button>
+        </div>
+      )}
 
       {showAddPatientModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

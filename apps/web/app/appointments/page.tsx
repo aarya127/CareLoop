@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   appointmentsApi,
@@ -93,54 +93,35 @@ export default function AppointmentsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
-  // reminder state: appointmentId → most recent Reminder
+  // appointmentId → most recent Reminder. While this is loading or has failed we don't
+  // know whether a reminder exists, so "Send now" stays hidden.
   const [reminders, setReminders] = useState<Map<string, Reminder>>(new Map());
+  const [reminderStatus, setReminderStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sendingReminderId, setSendingReminderId] = useState<string | null>(null);
-
-  const loadReminders = useCallback(async (appts: AppointmentRecord[]) => {
-    const entries = await Promise.all(
-      appts
-        .filter((a) => a.status !== 'cancelled')
-        .map(async (a) => {
-          try {
-            const list = await remindersApi.forAppointment(a.id);
-            // Most recent reminder for this appointment
-            const latest = list.sort(
-              (x, y) => new Date(y.createdAt).getTime() - new Date(x.createdAt).getTime(),
-            )[0];
-            return [a.id, latest] as const;
-          } catch {
-            return null;
-          }
-        }),
-    );
-    const map = new Map<string, Reminder>();
-    for (const entry of entries) {
-      if (entry?.[1]) map.set(entry[0], entry[1]);
-    }
-    setReminders(map);
-  }, []);
 
   function refresh() {
     if (!practiceId) return;
     setLoading(true);
-    const from = new Date();
-    from.setDate(from.getDate() - 7);
-    const to = new Date();
-    to.setDate(to.getDate() + 60);
+    const start = new Date();
+    start.setDate(start.getDate() - 7);
+    const end = new Date();
+    end.setDate(end.getDate() + 60);
+    const range = { from: start.toISOString(), to: end.toISOString() };
 
     appointmentsApi
-      .list({
-        practiceId,
-        from: from.toISOString(),
-        to: to.toISOString(),
-      })
-      .then(async (appts) => {
-        setAppointments(appts);
-        await loadReminders(appts);
-      })
+      .list({ practiceId, ...range })
+      .then(setAppointments)
       .catch(() => setError('Failed to load appointments'))
       .finally(() => setLoading(false));
+
+    setReminderStatus('loading');
+    remindersApi
+      .latestByAppointment(range)
+      .then((latest) => {
+        setReminders(new Map(latest.map((r) => [r.appointmentId ?? '', r])));
+        setReminderStatus('ready');
+      })
+      .catch(() => setReminderStatus('error'));
   }
 
   useEffect(() => {
@@ -171,14 +152,14 @@ export default function AppointmentsPage() {
         const updated = await remindersApi.sendNow(existing.id);
         if (updated) setReminders((m) => new Map(m).set(appt.id, updated));
       } else {
+        if (!appt.patientId) throw new Error('This appointment has no patient linked to it.');
         // Schedule + send immediately
         const reminder = await remindersApi.schedule({
           practiceId,
-          patientId: (appt as any).patientId ?? '',
+          patientId: appt.patientId,
           appointmentId: appt.id,
           channel: 'sms',
           type: 'appointment_reminder',
-          to: (appt as any).patientPhone ?? '',
           body: `Reminder: You have an appointment "${appt.title}" on ${formatApptDate(appt.start)} at ${formatSlotTime(appt.start)}.`,
           scheduledAt: new Date().toISOString(),
         });
@@ -241,11 +222,17 @@ export default function AppointmentsPage() {
                   <td className="px-4 py-3 text-muted-foreground capitalize">{appt.source}</td>
                   <td className="px-4 py-3">
                     {appt.status !== 'cancelled' && appt.status !== 'completed' ? (
-                      <ReminderBadge
-                        reminder={reminders.get(appt.id) ?? null}
-                        onSendNow={() => handleSendReminder(appt)}
-                        sending={sendingReminderId === appt.id}
-                      />
+                      reminderStatus !== 'ready' ? (
+                        <span className="text-xs text-muted-foreground">
+                          {reminderStatus === 'loading' ? 'Loading…' : 'Status unavailable'}
+                        </span>
+                      ) : (
+                        <ReminderBadge
+                          reminder={reminders.get(appt.id) ?? null}
+                          onSendNow={() => handleSendReminder(appt)}
+                          sending={sendingReminderId === appt.id}
+                        />
+                      )
                     ) : (
                       <span className="text-xs text-muted-foreground">—</span>
                     )}

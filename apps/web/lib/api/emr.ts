@@ -3,22 +3,7 @@
 // credentials:'include'; tenancy + author are derived server-side from the
 // session, so no practiceId/actor is sent from the browser.
 
-import { PUBLIC_API_URL as BASE } from '../config/api-client';
-import { ApiError } from '../http/api-error';
-
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    ...init,
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText);
-    throw new ApiError(`API ${path} → ${res.status}: ${text}`, res.status);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
+import { apiFetch } from '../http/api-fetch';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 export interface Encounter {

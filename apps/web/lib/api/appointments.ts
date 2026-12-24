@@ -1,4 +1,4 @@
-import { PUBLIC_API_URL as BASE } from '../config/api-client';
+import { apiFetch } from '../http/api-fetch';
 
 export interface AppointmentRecord {
   id: string;
@@ -40,21 +40,12 @@ export interface CreateAppointmentInput {
   source?: string;
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    ...init,
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${path} → ${res.status}: ${text}`);
-  }
-  return res.json() as Promise<T>;
-}
+/** The most the API returns at once. */
+const PAGE_SIZE = 1000;
 
 export const appointmentsApi = {
-  list(params: {
+  /** Every matching appointment, however many pages that takes. */
+  async list(params: {
     practiceId: string;
     providerId?: string;
     patientId?: string;
@@ -68,7 +59,19 @@ export const appointmentsApi = {
         string
       >,
     );
-    return apiFetch<AppointmentRecord[]>(`/appointments?${q}`);
+    q.set('limit', String(PAGE_SIZE));
+
+    const all: AppointmentRecord[] = [];
+    for (;;) {
+      q.set('offset', String(all.length));
+      const page = await apiFetch<AppointmentRecord[]>(`/appointments?${q}`);
+      all.push(...page);
+      if (page.length < PAGE_SIZE) return all;
+    }
+  },
+
+  providers(): Promise<Array<{ id: string; name: string }>> {
+    return apiFetch('/appointments/providers');
   },
 
   getById(id: string): Promise<AppointmentRecord> {

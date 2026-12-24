@@ -48,43 +48,15 @@ async function refreshForPractice(practiceId: string): Promise<void> {
     { metricName: 'completed_appointments_30d', metricValue: completedCount },
   ];
 
-  // Upsert each KPI metric for today — createMany + skipDuplicates is not
-  // available for compound-key upserts in Prisma, so we use individual upserts.
-  await Promise.all(
-    metrics.map((m) =>
-      prisma.practiceKPI
-        .upsert({
-          where: {
-            // PracticeKPI has no unique constraint on (practiceId, kpiDate, metricName)
-            // so we fall back to create/update using findFirst + update or create.
-            // Prisma requires a @unique field for upsert; use findFirst + delete + create.
-            id: -1, // sentinel — will never match, so upsert always creates
-          },
-          update: {},
-          create: {
-            practiceId,
-            kpiDate,
-            metricName: m.metricName,
-            metricValue: m.metricValue,
-          },
-        })
-        .catch(async () => {
-          // Fallback: find and update existing row for today, or create new
-          const existing = await prisma.practiceKPI.findFirst({
-            where: { practiceId, kpiDate, metricName: m.metricName },
-          });
-          if (existing) {
-            return prisma.practiceKPI.update({
-              where: { id: existing.id },
-              data: { metricValue: m.metricValue },
-            });
-          }
-          return prisma.practiceKPI.create({
-            data: { practiceId, kpiDate, metricName: m.metricName, metricValue: m.metricValue },
-          });
-        }),
-    ),
-  );
+  // Replace today's figures, so running the job again never adds a second copy.
+  await prisma.$transaction([
+    prisma.practiceKPI.deleteMany({
+      where: { practiceId, kpiDate, metricName: { in: metrics.map((m) => m.metricName) } },
+    }),
+    prisma.practiceKPI.createMany({
+      data: metrics.map((m) => ({ practiceId, kpiDate, ...m })),
+    }),
+  ]);
 }
 
 export async function analyticsRefreshProcessor(job: Job<AnalyticsRefreshJobData>): Promise<void> {

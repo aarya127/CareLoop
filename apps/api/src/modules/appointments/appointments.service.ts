@@ -72,6 +72,10 @@ export class AppointmentsService {
     });
   }
 
+  findProviders(practiceId: string) {
+    return this.repo.findActiveProviders(practiceId);
+  }
+
   async findById(practiceId: string, id: string) {
     return this.getOwnedAppt(practiceId, id);
   }

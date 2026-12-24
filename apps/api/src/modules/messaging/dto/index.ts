@@ -2,16 +2,12 @@ import { IsDateString, IsIn, IsObject, IsOptional, IsString, MaxLength } from 'c
 
 export type MessageChannel = 'sms' | 'email';
 
-export class SendMessageDto {
+class MessageContentDto {
   @IsString()
   patientId!: string;
 
   @IsIn(['sms', 'email'])
   channel!: MessageChannel;
-
-  @IsString()
-  @MaxLength(320)
-  to!: string;
 
   @IsOptional()
   @IsString()
@@ -27,7 +23,19 @@ export class SendMessageDto {
   reminderId?: string;
 }
 
-export class ScheduleReminderDto extends SendMessageDto {
+export class SendMessageDto extends MessageContentDto {
+  @IsString()
+  @MaxLength(320)
+  to!: string;
+}
+
+export class ScheduleReminderDto extends MessageContentDto {
+  /** Left out for SMS, the patient's own number on file is used. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(320)
+  to?: string;
+
   @IsOptional()
   @IsString()
   appointmentId?: string;

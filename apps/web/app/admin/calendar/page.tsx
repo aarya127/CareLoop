@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 
@@ -19,35 +19,54 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import listPlugin from '@fullcalendar/list';
 
-// Helper to fetch events from backend
-async function fetchEvents(info: any, successCallback: any, failureCallback: any) {
-  try {
-    const params = new URLSearchParams({
-      start: info.startStr,
-      end: info.endStr,
-    });
-    const res = await fetch(`/api/calendar/events?${params.toString()}`);
-    if (!res.ok) throw new Error('Failed to fetch events');
-    const data = await res.json();
-    // Map backend events to FullCalendar format
-    const events = data.events.map((evt: any) => ({
-      id: evt.id,
-      title: evt.summary || evt.title || '(No Title)',
-      start: evt.start,
-      end: evt.end,
-      extendedProps: evt,
-      allDay: evt.allDay || false,
-    }));
-    successCallback(events);
-  } catch (err) {
-    failureCallback(err);
-  }
+/** Google sends a date for all-day events and a dateTime for the rest. */
+function toCalendarEvent(evt: any) {
+  const start = evt.start?.dateTime ?? evt.start?.date;
+  const end = evt.end?.dateTime ?? evt.end?.date;
+  const title = evt.summary || '(No Title)';
+  const patientId = evt.extendedProperties?.private?.patientId;
+  return {
+    id: evt.id,
+    title,
+    start,
+    end,
+    allDay: !evt.start?.dateTime,
+    extendedProps: { title, start, end, status: evt.status, patientId },
+  };
 }
 
 export default function AdminCalendarPage() {
   const router = useRouter();
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [isBooking, setIsBooking] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  // Stable, because FullCalendar reloads whenever this function changes.
+  const fetchEvents = useCallback(
+    async (info: any, onLoaded: (events: any[]) => void, onFailed: (err: any) => void) => {
+      try {
+        const range = new URLSearchParams({
+          timeMin: info.start.toISOString(),
+          timeMax: info.end.toISOString(),
+        });
+        const res = await fetch(`/api/calendar/events?${range}`);
+        const data = await res.json().catch(() => ({}));
+        if (data.error === 'google_not_connected') {
+          setNotice('Connect Google Calendar to see your events here.');
+          onLoaded([]);
+          return;
+        }
+        if (!res.ok) throw new Error('Failed to fetch events');
+        setNotice('');
+        onLoaded(data.events.map(toCalendarEvent));
+      } catch (err) {
+        setNotice('Could not load calendar events. Please try again.');
+        onFailed(err);
+      }
+    },
+    [],
+  );
+
   // Helper to fetch a random patient and xray from the vector DB
   async function fetchRandomPatientAndXray() {
     // Query vector search for a random patient
@@ -111,15 +130,18 @@ export default function AdminCalendarPage() {
   // Handler for event drop/resize
   async function handleEventChange(changeInfo: any) {
     const event = changeInfo.event;
-    // Call backend to update event
-    await fetch(`/api/calendar/events/${event.id}`, {
+    const res = await fetch(`/api/calendar/events/${event.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         start: event.start?.toISOString(),
         end: event.end?.toISOString(),
       }),
-    });
+    }).catch(() => null);
+    if (!res?.ok) {
+      changeInfo.revert();
+      alert('The change was not saved. Only appointments booked in CareLoop can be moved here.');
+    }
   }
 
   // Handler for Google Connect
@@ -157,6 +179,7 @@ export default function AdminCalendarPage() {
           </button>
         </div>
       </div>
+      {notice && <p className="mb-4 text-sm text-gray-600">{notice}</p>}
       <div className="bg-white rounded-lg shadow border p-4">
         <FullCalendar
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin, listPlugin]}
@@ -185,7 +208,7 @@ export default function AdminCalendarPage() {
           <div className="bg-white rounded-lg shadow-xl max-w-lg w-full p-6">
             <h2 className="text-xl font-bold mb-4">Appointment Details</h2>
             <div className="mb-2">
-              <strong>Title:</strong> {selectedEvent.summary || selectedEvent.title}
+              <strong>Title:</strong> {selectedEvent.title}
             </div>
             <div className="mb-2">
               <strong>Start:</strong> {selectedEvent.start}

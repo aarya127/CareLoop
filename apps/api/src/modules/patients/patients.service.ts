@@ -83,20 +83,19 @@ export class PatientsService {
     return Boolean(patient);
   }
 
-  async findAll(practiceId: string, query: ListPatientsQueryDto): Promise<any[]> {
-    const search = String(query?.search ?? '').trim();
+  /** One page of the patient list, and the number of patients matching the search. */
+  async findAll(
+    practiceId: string,
+    query: ListPatientsQueryDto,
+  ): Promise<{ rows: any[]; total: number }> {
+    const { ids: patientIds, total } = await this.patientsRepository.findListPage(
+      practiceId,
+      query,
+    );
+    if (patientIds.length === 0) return { rows: [], total };
 
-    const where: any = { practiceId };
-    if (search) {
-      where.OR = [
-        { firstName: { contains: search, mode: 'insensitive' } },
-        { lastName: { contains: search, mode: 'insensitive' } },
-        { phoneE164: { contains: search } },
-      ];
-    }
-
-    const patients = await this.patientsRepository.prisma.patient.findMany({
-      where,
+    const unordered = await this.patientsRepository.prisma.patient.findMany({
+      where: { practiceId, id: { in: patientIds } },
       include: {
         insuranceRecords: {
           where: { active: true },
@@ -104,13 +103,8 @@ export class PatientsService {
           take: 1,
         },
       },
-      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-      take: query.limit,
-      skip: query.offset,
     });
-
-    const patientIds = patients.map((p) => p.id);
-    if (patientIds.length === 0) return [];
+    const patients = unordered.sort((a, b) => patientIds.indexOf(a.id) - patientIds.indexOf(b.id));
 
     const appointments = await this.patientsRepository.prisma.appointment.findMany({
       where: {
@@ -190,7 +184,7 @@ export class PatientsService {
       appointmentMap.set(key, existing);
     }
 
-    return patients.map((patient) => {
+    const rows = patients.map((patient) => {
       const appointmentMeta = appointmentMap.get(patient.id);
       const primaryPayer = patient.insuranceRecords[0]?.payerName;
 
@@ -214,6 +208,7 @@ export class PatientsService {
         primary_insurance: primaryPayer ?? null,
       };
     });
+    return { rows, total };
   }
 
   async findById(practiceId: string, id: string, actorUserId?: string): Promise<any> {

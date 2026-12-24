@@ -27,7 +27,6 @@ interface AppointmentFormModalProps {
   onCreated?: (appt: any) => void;
   practiceId: string;
   userId: string; // logged-in staff user
-  providers?: Provider[];
   patients?: Patient[];
   /** Pre-fill a patient */
   defaultPatientId?: string;
@@ -51,7 +50,6 @@ export function AppointmentFormModal({
   onCreated,
   practiceId,
   userId,
-  providers = [],
   patients = [],
   defaultPatientId,
   defaultStart,
@@ -59,7 +57,9 @@ export function AppointmentFormModal({
   const today = toDateInput(new Date());
 
   // Form fields
-  const [providerId, setProviderId] = useState(providers[0]?.id ?? '');
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [providersError, setProvidersError] = useState(false);
+  const [providerId, setProviderId] = useState('');
   const [date, setDate] = useState(defaultStart ? toDateInput(new Date(defaultStart)) : today);
   const [duration, setDuration] = useState(30);
   const [patientId, setPatientId] = useState(defaultPatientId ?? '');
@@ -94,6 +94,15 @@ export function AppointmentFormModal({
       .catch(() => setSlotsError('Could not load availability'))
       .finally(() => setSlotsLoading(false));
   }, [practiceId, providerId, date, duration]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setProvidersError(false);
+    appointmentsApi
+      .providers()
+      .then(setProviders)
+      .catch(() => setProvidersError(true));
+  }, [isOpen]);
 
   // Re-generate idempotency key when modal opens
   useEffect(() => {
@@ -176,6 +185,9 @@ export function AppointmentFormModal({
                     </option>
                   ))}
                 </select>
+                {providersError && (
+                  <p className="mt-1 text-sm text-destructive">Could not load providers</p>
+                )}
               </div>
 
               {/* Date */}

@@ -34,6 +34,12 @@ export class AppointmentsController {
     return this.appointmentsService.findAll(req.user.practiceId, query);
   }
 
+  /** GET /appointments/providers — choices for the booking form. */
+  @Get('providers')
+  findProviders(@Req() req: any) {
+    return this.appointmentsService.findProviders(req.user.practiceId);
+  }
+
   /** GET /appointments/availability?providerId=&date=YYYY-MM-DD&duration=30 (practice from session) */
   @Get('availability')
   getAvailability(@Query() query: GetSlotsDto, @Req() req: any) {
@@ -59,6 +65,9 @@ export class AppointmentsController {
     const res: import('http').ServerResponse = reply.raw;
 
     res.writeHead(200, {
+      // Writing to the raw response skips Fastify, so carry over its CORS headers;
+      // without them the browser refuses the stream.
+      ...reply.getHeaders(),
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',

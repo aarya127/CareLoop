@@ -9,7 +9,8 @@ import type { AuditService } from '../audit/audit.service';
  * user can read or modify another practice's patient records by id.
  */
 function makeService() {
-  const patientFindMany = vi.fn(async () => []);
+  const findListPage = vi.fn(async () => ({ ids: [] as string[], total: 0 }));
+  const patientFindMany = vi.fn(async (_args: any): Promise<any[]> => []);
   const update = vi.fn(async () => ({ id: 'patient-1', practiceId: 'practice-A' }));
   const create = vi.fn(async () => ({ id: 'patient-new', practiceId: 'practice-A' }));
   const del = vi.fn(async () => ({ id: 'patient-1' }));
@@ -22,8 +23,12 @@ function makeService() {
   const historyFind = vi.fn(async () => ({ history: { conditions: ['asthma'] } }));
   const historyUpsert = vi.fn(async () => ({ history: { conditions: ['asthma'] } }));
   const repo = {
+    findListPage,
     prisma: {
       patient: { findFirst, findMany: patientFindMany, create, update, delete: del },
+      appointment: { findMany: vi.fn(async () => []) },
+      allergy: { groupBy: vi.fn(async () => []) },
+      invoice: { groupBy: vi.fn(async () => []) },
       patientMedicalHistory: { findUnique: historyFind, upsert: historyUpsert },
     },
   } as unknown as PatientsRepository;
@@ -37,8 +42,11 @@ function makeService() {
     historyFind,
     historyUpsert,
     patientFindMany,
+    findListPage,
   };
 }
+
+const firstPage = { sort: 'name', direction: 'asc', limit: 50, offset: 0 } as const;
 
 describe('PatientsService tenant isolation', () => {
   it('findById returns the patient for the owning practice', async () => {
@@ -49,20 +57,27 @@ describe('PatientsService tenant isolation', () => {
   });
 
   it('propagates patient-list database failures instead of returning an empty practice', async () => {
-    const { service, patientFindMany } = makeService();
-    patientFindMany.mockRejectedValueOnce(new Error('database unavailable'));
+    const { service, findListPage } = makeService();
+    findListPage.mockRejectedValueOnce(new Error('database unavailable'));
 
-    await expect(service.findAll('practice-A', { limit: 50, offset: 0 })).rejects.toThrow(
-      'database unavailable',
-    );
+    await expect(service.findAll('practice-A', firstPage)).rejects.toThrow('database unavailable');
   });
 
-  it('bounds patient-list database reads using validated pagination', async () => {
-    const { service, patientFindMany } = makeService();
+  it('lists the page in the order the database chose, scoped to the practice', async () => {
+    const { service, findListPage, patientFindMany } = makeService();
+    const patient = (id: string) => ({ id, firstName: id, lastName: 'X', insuranceRecords: [] });
+    findListPage.mockResolvedValueOnce({ ids: ['b', 'a'], total: 120 });
+    patientFindMany.mockResolvedValueOnce([patient('a'), patient('b')]);
 
-    await service.findAll('practice-A', { search: 'Ada', limit: 25, offset: 50 });
+    const { rows, total } = await service.findAll('practice-A', firstPage);
 
-    expect(patientFindMany).toHaveBeenCalledWith(expect.objectContaining({ take: 25, skip: 50 }));
+    expect(rows.map((r) => r.id)).toEqual(['b', 'a']);
+    expect(total).toBe(120);
+    expect(findListPage).toHaveBeenCalledWith('practice-A', firstPage);
+    expect(patientFindMany.mock.calls[0]?.[0].where).toEqual({
+      practiceId: 'practice-A',
+      id: { in: ['b', 'a'] },
+    });
   });
 
   it('findById returns null for a different practice (no cross-tenant read)', async () => {

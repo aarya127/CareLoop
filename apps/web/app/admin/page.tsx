@@ -16,30 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { PUBLIC_API_URL as API_URL } from '@/lib/config/api-client';
-
-type AdminOverview = {
-  users: {
-    total: number;
-    active: number;
-    newThisMonth: number;
-    leftThisMonth: number;
-    monthlyGrowthPct: number;
-    leftReasons: Array<{ reason: string; count: number }>;
-  };
-  patients: {
-    total: number;
-    newThisMonth: number;
-  };
-  appointments: {
-    thisMonth: number;
-    completedThisMonth: number;
-    completionRatePct: number;
-  };
-  activity: {
-    transcriptsThisMonth: number;
-    conversationsThisMonth: number;
-  };
-};
+import type { AdminOverview } from '@/lib/api/analytics';
 
 function StatTile({
   title,

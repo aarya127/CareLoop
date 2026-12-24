@@ -6,6 +6,7 @@ import fastifyCookie from '@fastify/cookie';
 import { ValidationPipe } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { applyForwardedClientIp, trustedProxyHops } from './common/security/client-ip';
 import { LatencyInterceptor } from './common/interceptors';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
@@ -111,12 +112,18 @@ async function bootstrap() {
 
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter({ logger: process.env.NODE_ENV !== 'production' }),
+    new FastifyAdapter({
+      logger: process.env.NODE_ENV !== 'production',
+      trustProxy: trustedProxyHops(),
+    }),
     // rawBody: expose the unparsed request body (req.rawBody) so webhook handlers
     // can verify provider signatures over the exact bytes that were signed
     // (Stripe/SendGrid HMAC breaks if computed over re-serialized JSON).
     { bufferLogs: true, rawBody: true },
   );
+
+  // Must run first: rate limits and audit logs read req.ip.
+  app.getHttpAdapter().getInstance().addHook('onRequest', applyForwardedClientIp);
 
   // Register cookie plugin — required before any route handling
   await app.register(fastifyCookie as any, { secret: COOKIE_SECRET });
@@ -166,6 +173,7 @@ async function bootstrap() {
     allowedHeaders: [
       'Content-Type',
       'Authorization',
+      'Idempotency-Key',
       'X-Idempotency-Key',
       'X-CSRF-Token',
       'X-Request-ID',
