@@ -119,6 +119,11 @@ export const appointmentsApi = {
   },
 };
 
+/** The free times that have not started yet. */
+export function bookableSlots(slots: TimeSlot[], now: number): TimeSlot[] {
+  return slots.filter((s) => s.available && new Date(s.start).getTime() > now);
+}
+
 // ── Formatting helpers ───────────────────────────────────────────────────────
 
 export const STATUS_LABELS: Record<string, string> = {

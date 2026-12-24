@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   appointmentsApi,
+  bookableSlots,
   formatSlotTime,
   type CreateAppointmentInput,
   type TimeSlot,
@@ -62,12 +63,16 @@ function AppointmentForm({
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [procedureCode, setProcedureCode] = useState('');
-  const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
+  const [chosenSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
 
   // Availability
   const [slots, setSlots] = useState<TimeSlot[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const availableSlots = bookableSlots(slots, now);
+  // A chosen time stops being chosen once it passes.
+  const selectedSlot = availableSlots.find((s) => s.start === chosenSlot?.start) ?? null;
 
   // Submit
   const [submitting, setSubmitting] = useState(false);
@@ -84,6 +89,7 @@ function AppointmentForm({
     setSlotsLoading(true);
     setSlotsError(null);
     setSelectedSlot(null);
+    setSubmitError(null);
     appointmentsApi
       .getSlots({ practiceId, providerId, date, duration })
       .then((found) => {
@@ -97,6 +103,12 @@ function AppointmentForm({
       .catch(() => setSlotsError('Could not load availability'))
       .finally(() => setSlotsLoading(false));
   }, [practiceId, providerId, date, duration, defaultStart]);
+
+  // Drop times as they pass while the form is open.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     appointmentsApi
@@ -112,6 +124,11 @@ function AppointmentForm({
     e.preventDefault();
     if (!selectedSlot) {
       setSubmitError('Please select a time slot');
+      return;
+    }
+    if (bookableSlots([selectedSlot], Date.now()).length === 0) {
+      setNow(Date.now());
+      setSubmitError('That time has just passed. Please choose another');
       return;
     }
     if (!patient && patientQuery.trim()) {
@@ -144,8 +161,6 @@ function AppointmentForm({
       setSubmitting(false);
     }
   }
-
-  const availableSlots = slots.filter((s) => s.available);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -290,7 +305,9 @@ function AppointmentForm({
                 <p className="text-sm text-destructive">{slotsError}</p>
               ) : availableSlots.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  No available slots on this date for {duration} min.
+                  {slots.some((s) => s.available)
+                    ? 'The free times on this date have passed. Choose a later date.'
+                    : `No available slots on this date for ${duration} min.`}
                 </p>
               ) : (
                 <div className="grid grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-1">
@@ -300,7 +317,10 @@ function AppointmentForm({
                       <button
                         key={slot.start}
                         type="button"
-                        onClick={() => setSelectedSlot(slot)}
+                        onClick={() => {
+                          setSelectedSlot(slot);
+                          setSubmitError(null);
+                        }}
                         className={`rounded-lg border px-2 py-2 text-xs font-medium transition-colors ${
                           isSelected
                             ? 'bg-primary text-primary-foreground border-primary'
