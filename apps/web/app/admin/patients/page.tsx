@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { PUBLIC_API_URL } from '@/lib/config/api-client';
+import { formatBirthDate, type PatientListItem } from '@/lib/api/patients';
 import { apiFetch } from '@/lib/http/api-fetch';
 
 const PAGE_SIZE = 50;
@@ -32,14 +33,9 @@ interface FilterState {
   doctors: string[];
 }
 
-interface AdminPatientCard {
-  id: string;
-  first_name: string;
-  last_name: string;
+interface AdminPatientCard extends PatientListItem {
   email: string;
-  phone: string;
   age: number;
-  date_of_birth?: string;
   primary_doctor_name: string;
   next_appointment_date?: string | null;
   last_visit_date?: string | null;
@@ -154,13 +150,12 @@ export default function AdminPatientsPage() {
     }));
   };
 
-  const formatDate = (dateStr: string | null | undefined, timeZone?: string) => {
+  const formatDate = (dateStr: string | null | undefined) => {
     if (!dateStr) return 'N/A';
     return new Date(dateStr).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
-      timeZone,
     });
   };
 
@@ -359,7 +354,7 @@ export default function AdminPatientsPage() {
                           {patient.first_name} {patient.last_name}
                         </div>
                         <div className="text-sm text-gray-500">
-                          {patient.age} years • DOB: {formatDate(patient.date_of_birth, 'UTC')}
+                          {patient.age} years • DOB: {formatBirthDate(patient.date_of_birth)}
                         </div>
                       </div>
                     </div>

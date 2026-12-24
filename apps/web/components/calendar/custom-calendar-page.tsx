@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { AlertTriangle, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { AlertTriangle } from 'lucide-react';
 import { addMonths, endOfMonth, format, startOfMonth, subMonths } from 'date-fns';
 import { appointmentsApi, type AppointmentRecord } from '@/lib/api/appointments';
 import { AppointmentFormModal } from '@/components/appointments/appointment-form-modal';
@@ -25,7 +25,6 @@ import type {
 } from '@/lib/types/calendar';
 import {
   generateMonthViewDays,
-  generateDayViewSlots,
   generateWeekViewDays,
   navigateCalendar,
   getNavigationDisplayText,
@@ -95,32 +94,8 @@ async function fetchDrawerPatient(patientId: string): Promise<PatientDrawerData[
   }
 }
 
-const viewTransitionVariants = {
-  initial: (direction: number) => ({
-    opacity: 0,
-    scale: 0.95,
-    x: direction > 0 ? 50 : -50,
-  }),
-  animate: {
-    opacity: 1,
-    scale: 1,
-    x: 0,
-    transition: {
-      duration: 0.4,
-      ease: [0.4, 0, 0.2, 1] as any,
-    },
-  },
-  exit: (direction: number) => ({
-    opacity: 0,
-    scale: 0.95,
-    x: direction > 0 ? -50 : 50,
-    transition: {
-      duration: 0.3,
-    },
-  }),
-};
-
-export default function CustomCalendarPage() {
+/** `embedded` drops the page's own top bar, for use inside the admin layout. */
+export default function CustomCalendarPage({ embedded = false }: { embedded?: boolean }) {
   const { user } = useAuth();
   const practiceId = user?.practiceId ?? '';
 
@@ -140,7 +115,6 @@ export default function CustomCalendarPage() {
     focusedAppointmentId: null,
   });
 
-  const [direction, setDirection] = useState(0);
   const [drawerData, setDrawerData] = useState<PatientDrawerData | null>(null);
 
   // Load the visible month plus one either side; refetch when navigating to another month.
@@ -226,10 +200,10 @@ export default function CustomCalendarPage() {
 
   // Handle navigation (prev/next)
   const handleNavigate = (dir: 'prev' | 'next') => {
-    setDirection(dir === 'next' ? 1 : -1);
     if (calendarState.viewMode !== 'agenda') {
       const newDate = navigateCalendar(calendarState.currentDate, dir, calendarState.viewMode);
-      setCalendarState((prev) => ({ ...prev, currentDate: newDate }));
+      // The day view shows selectedDate, so it has to move too.
+      setCalendarState((prev) => ({ ...prev, currentDate: newDate, selectedDate: newDate }));
     }
   };
 
@@ -289,16 +263,13 @@ export default function CustomCalendarPage() {
 
   // Generate view data based on current view mode
   const monthDays = generateMonthViewDays(calendarState.currentDate, appointments);
-  const daySlots = generateDayViewSlots(
-    calendarState.selectedDate || calendarState.currentDate,
-    appointments,
-  );
   const weekDays = generateWeekViewDays(calendarState.currentDate, appointments);
 
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in input
+      // Don't trigger while booking or typing
+      if (bookingModalOpen) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -332,11 +303,17 @@ export default function CustomCalendarPage() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [calendarState.currentDate, calendarState.viewMode]);
+  }, [calendarState.currentDate, calendarState.viewMode, bookingModalOpen]);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      <TopNavigation />
+    <div
+      className={
+        embedded
+          ? 'flex h-[calc(100vh-7rem)] min-h-[32rem] flex-col overflow-hidden rounded-xl border border-gray-200 bg-gray-50'
+          : 'min-h-screen bg-gray-50 flex flex-col'
+      }
+    >
+      {!embedded && <TopNavigation />}
 
       <main className="flex-1 flex flex-col">
         {/* Calendar Controls */}
@@ -350,6 +327,12 @@ export default function CustomCalendarPage() {
           }
           onNavigate={handleNavigate}
           onToday={handleToday}
+          onNewAppointment={() => {
+            // The day on screen, unless it has already passed.
+            const shown = calendarState.currentDate;
+            setDefaultStart((shown > new Date() ? shown : new Date()).toISOString());
+            setBookingModalOpen(true);
+          }}
         />
 
         {apptStatus === 'error' && (
@@ -372,61 +355,39 @@ export default function CustomCalendarPage() {
 
         {/* Calendar Views */}
         <div className="flex-1 relative overflow-hidden">
-          <AnimatePresence mode="wait" custom={direction}>
-            <motion.div
-              key={`${calendarState.viewMode}-${calendarState.currentDate.toISOString()}`}
-              custom={direction}
-              variants={viewTransitionVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="absolute inset-0"
-            >
-              {calendarState.viewMode === 'month' && (
-                <CustomMonthView
-                  days={monthDays}
-                  onDayClick={handleDayClick}
-                  onAppointmentClick={handleAppointmentClick}
-                  selectedDate={calendarState.selectedDate}
-                />
-              )}
+          <div className="absolute inset-0">
+            {calendarState.viewMode === 'month' && (
+              <CustomMonthView
+                days={monthDays}
+                onDayClick={handleDayClick}
+                onAppointmentClick={handleAppointmentClick}
+                selectedDate={calendarState.selectedDate}
+              />
+            )}
 
-              {calendarState.viewMode === 'day' && (
-                <CustomDayView
-                  slots={daySlots}
-                  onSlotClick={handleSlotClick}
-                  onAppointmentClick={handleAppointmentClick}
-                  selectedDate={calendarState.selectedDate || calendarState.currentDate}
-                />
-              )}
+            {calendarState.viewMode === 'day' && (
+              <CustomDayView
+                date={calendarState.selectedDate || calendarState.currentDate}
+                appointments={appointments}
+                onSlotClick={handleSlotClick}
+                onAppointmentClick={handleAppointmentClick}
+              />
+            )}
 
-              {calendarState.viewMode === 'week' && (
-                <CustomWeekView
-                  days={weekDays}
-                  onDayClick={handleDayClick}
-                  onAppointmentClick={handleAppointmentClick}
-                />
-              )}
+            {calendarState.viewMode === 'week' && (
+              <CustomWeekView
+                days={weekDays}
+                onDayClick={handleDayClick}
+                onSlotClick={handleSlotClick}
+                onAppointmentClick={handleAppointmentClick}
+              />
+            )}
 
-              {calendarState.viewMode === 'agenda' && (
-                <div className="p-8 text-center text-gray-500">Agenda view coming soon...</div>
-              )}
-            </motion.div>
-          </AnimatePresence>
+            {calendarState.viewMode === 'agenda' && (
+              <div className="p-8 text-center text-gray-500">Agenda view coming soon...</div>
+            )}
+          </div>
         </div>
-
-        {/* Floating Action Button */}
-        <motion.button
-          whileHover={{ scale: 1.1 }}
-          whileTap={{ scale: 0.9 }}
-          className="fixed bottom-8 right-8 w-14 h-14 bg-gradient-to-br from-sky-400 to-sky-500 text-white rounded-full shadow-lg hover:shadow-xl transition-shadow flex items-center justify-center z-30"
-          onClick={() => {
-            setDefaultStart(undefined);
-            setBookingModalOpen(true);
-          }}
-        >
-          <Plus className="w-6 h-6" />
-        </motion.button>
       </main>
 
       {/* Patient Detail Drawer */}
@@ -444,10 +405,23 @@ export default function CustomCalendarPage() {
         userId={user?.id ?? ''}
         defaultStart={defaultStart}
         onCreated={(appt) => {
-          setAppointments((prev) => [...prev, toCalendarAppt(appt)]);
+          // The live update for this booking may have arrived first.
+          setAppointments((prev) => [
+            ...prev.filter((a) => a.id !== appt.id),
+            toCalendarAppt(appt),
+          ]);
           setBookingModalOpen(false);
         }}
       />
+
+      {embedded && (
+        <Link
+          href="/admin/calendar/google"
+          className="border-t border-gray-200 bg-white px-6 py-2 text-xs text-gray-500 hover:text-gray-800"
+        >
+          Open Google Calendar
+        </Link>
+      )}
 
       <div className="sr-only">
         Keyboard shortcuts: ← → (navigate), D (day view), W (week view), M (month view), T (today),

@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     await upsertConnectionForUser({ userId: user.id, calendarId: 'primary', tokens });
 
     const redirect = process.env.APP_BASE_URL || 'http://localhost:3000';
-    const res = NextResponse.redirect(redirect + '/admin/calendar?connected=1');
+    const res = NextResponse.redirect(redirect + '/admin/calendar/google?connected=1');
     res.cookies.delete('oauth_state');
     return res;
   } catch (err: any) {

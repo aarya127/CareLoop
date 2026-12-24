@@ -33,15 +33,6 @@ export interface CalendarAppointment {
   color?: string;
 }
 
-export interface DayViewSlot {
-  time: Date;
-  hour: number;
-  minute: number;
-  appointments: CalendarAppointment[];
-  isCurrentHour: boolean;
-  isPast: boolean;
-}
-
 export interface WeekViewDay {
   date: Date;
   dayName: string;

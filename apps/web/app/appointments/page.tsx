@@ -160,7 +160,7 @@ export default function AppointmentsPage() {
           appointmentId: appt.id,
           channel: 'sms',
           type: 'appointment_reminder',
-          body: `Reminder: You have an appointment "${appt.title}" on ${formatApptDate(appt.start)} at ${formatSlotTime(appt.start)}.`,
+          body: `Reminder: You have a dental appointment on ${formatApptDate(appt.start)} at ${formatSlotTime(appt.start)}.`,
           scheduledAt: new Date().toISOString(),
         });
         setReminders((m) => new Map(m).set(appt.id, reminder));

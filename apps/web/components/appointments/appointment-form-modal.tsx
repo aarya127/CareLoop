@@ -8,16 +8,12 @@ import {
   type CreateAppointmentInput,
   type TimeSlot,
 } from '@/lib/api/appointments';
+import { patientName, type PatientListItem } from '@/lib/api/patients';
+import { PatientPicker } from './patient-picker';
 
 interface Provider {
   id: string;
   name: string;
-}
-
-interface Patient {
-  id: string;
-  firstName: string;
-  lastName: string;
 }
 
 interface AppointmentFormModalProps {
@@ -27,9 +23,6 @@ interface AppointmentFormModalProps {
   onCreated?: (appt: any) => void;
   practiceId: string;
   userId: string; // logged-in staff user
-  patients?: Patient[];
-  /** Pre-fill a patient */
-  defaultPatientId?: string;
   /** Pre-fill start date/time (ISO string) */
   defaultStart?: string;
 }
@@ -44,16 +37,18 @@ function toDateInput(d: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-export function AppointmentFormModal({
-  isOpen,
+/** Mounted only while open, so every booking starts from an empty form. */
+export function AppointmentFormModal({ isOpen, ...props }: AppointmentFormModalProps) {
+  return isOpen ? <AppointmentForm {...props} /> : null;
+}
+
+function AppointmentForm({
   onClose,
   onCreated,
   practiceId,
   userId,
-  patients = [],
-  defaultPatientId,
   defaultStart,
-}: AppointmentFormModalProps) {
+}: Omit<AppointmentFormModalProps, 'isOpen'>) {
   const today = toDateInput(new Date());
 
   // Form fields
@@ -62,7 +57,8 @@ export function AppointmentFormModal({
   const [providerId, setProviderId] = useState('');
   const [date, setDate] = useState(defaultStart ? toDateInput(new Date(defaultStart)) : today);
   const [duration, setDuration] = useState(30);
-  const [patientId, setPatientId] = useState(defaultPatientId ?? '');
+  const [patient, setPatient] = useState<PatientListItem | null>(null);
+  const [patientQuery, setPatientQuery] = useState('');
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [procedureCode, setProcedureCode] = useState('');
@@ -90,33 +86,36 @@ export function AppointmentFormModal({
     setSelectedSlot(null);
     appointmentsApi
       .getSlots({ practiceId, providerId, date, duration })
-      .then(setSlots)
+      .then((found) => {
+        setSlots(found);
+        // Opened from an hour on the calendar: choose that time if it is free.
+        const wanted = defaultStart ? new Date(defaultStart).getTime() : null;
+        setSelectedSlot(
+          found.find((s) => s.available && new Date(s.start).getTime() === wanted) ?? null,
+        );
+      })
       .catch(() => setSlotsError('Could not load availability'))
       .finally(() => setSlotsLoading(false));
-  }, [practiceId, providerId, date, duration]);
+  }, [practiceId, providerId, date, duration, defaultStart]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setProvidersError(false);
     appointmentsApi
       .providers()
       .then(setProviders)
       .catch(() => setProvidersError(true));
-  }, [isOpen]);
+  }, []);
 
-  // Re-generate idempotency key when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      iKeyRef.current = `appt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      setSelectedSlot(null);
-      setSubmitError(null);
-    }
-  }, [isOpen]);
+  // The calendar labels each appointment with its title.
+  const defaultTitle = patient ? patientName(patient) : 'Appointment';
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedSlot) {
       setSubmitError('Please select a time slot');
+      return;
+    }
+    if (!patient && patientQuery.trim()) {
+      setSubmitError('Choose a patient from the list, or clear the search');
       return;
     }
     setSubmitting(true);
@@ -126,8 +125,8 @@ export function AppointmentFormModal({
       practiceId,
       userId,
       providerId,
-      patientId: patientId || undefined,
-      title: title || 'Appointment',
+      patientId: patient?.id,
+      title: title || defaultTitle,
       start: selectedSlot.start,
       end: selectedSlot.end,
       notes: notes || undefined,
@@ -145,8 +144,6 @@ export function AppointmentFormModal({
       setSubmitting(false);
     }
   }
-
-  if (!isOpen) return null;
 
   const availableSlots = slots.filter((s) => s.available);
 
@@ -220,23 +217,23 @@ export function AppointmentFormModal({
               </div>
 
               {/* Patient */}
-              {patients.length > 0 && (
-                <div>
-                  <label className="block text-sm font-medium mb-1">Patient</label>
-                  <select
-                    value={patientId}
-                    onChange={(e) => setPatientId(e.target.value)}
-                    className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="">No patient linked</option>
-                    {patients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.firstName} {p.lastName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <div>
+                <label htmlFor="appointment-patient" className="block text-sm font-medium mb-1">
+                  Patient
+                </label>
+                <PatientPicker
+                  id="appointment-patient"
+                  value={patient}
+                  onChange={setPatient}
+                  query={patientQuery}
+                  onQueryChange={setPatientQuery}
+                />
+                {!patient && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Without a patient, no reminder can be sent.
+                  </p>
+                )}
+              </div>
 
               {/* Title */}
               <div>
@@ -244,7 +241,7 @@ export function AppointmentFormModal({
                 <input
                   type="text"
                   value={title}
-                  placeholder="Appointment"
+                  placeholder={defaultTitle}
                   onChange={(e) => setTitle(e.target.value)}
                   className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />

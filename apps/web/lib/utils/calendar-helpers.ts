@@ -24,51 +24,16 @@ import {
   setHours,
   setMinutes,
   differenceInMinutes,
-  isBefore,
   isAfter,
   isSameMonth,
 } from 'date-fns';
 import type {
   CalendarAppointment,
-  DayViewSlot,
   WeekViewDay,
   MonthViewDay,
   TimeSlot,
   ConflictDetection,
 } from '@/lib/types/calendar';
-
-/**
- * Generate time slots for day view (hourly)
- */
-export function generateDayViewSlots(
-  date: Date,
-  appointments: CalendarAppointment[],
-  workingHours: { start: number; end: number } = { start: 6, end: 20 },
-): DayViewSlot[] {
-  const slots: DayViewSlot[] = [];
-  const currentTime = new Date();
-  const startHour = workingHours.start;
-  const endHour = workingHours.end;
-
-  for (let hour = startHour; hour <= endHour; hour++) {
-    const slotTime = setMinutes(setHours(startOfDay(date), hour), 0);
-    const slotAppointments = appointments.filter((apt) => {
-      const aptHour = apt.startTime.getHours();
-      return aptHour === hour && isSameDay(apt.startTime, date);
-    });
-
-    slots.push({
-      time: slotTime,
-      hour,
-      minute: 0,
-      appointments: slotAppointments,
-      isCurrentHour: isToday(date) && hour === currentTime.getHours(),
-      isPast: isBefore(slotTime, currentTime),
-    });
-  }
-
-  return slots;
-}
 
 /**
  * Generate week view days (7 days)
@@ -124,29 +89,6 @@ export function generateMonthViewDays(
 }
 
 /**
- * Calculate current time position (for red line indicator)
- */
-export function calculateCurrentTimePosition(
-  workingHours: { start: number; end: number } = { start: 6, end: 20 },
-): number {
-  const now = new Date();
-  const currentHour = now.getHours();
-  const currentMinute = now.getMinutes();
-
-  const startHour = workingHours.start;
-  const endHour = workingHours.end;
-
-  if (currentHour < startHour || currentHour > endHour) {
-    return -1; // Not in working hours
-  }
-
-  const totalMinutes = (currentHour - startHour) * 60 + currentMinute;
-  const slotHeight = 100; // pixels per hour
-
-  return (totalMinutes / 60) * slotHeight;
-}
-
-/**
  * Format time slot display
  */
 export function formatTimeSlot(date: Date, format12h: boolean = true): string {
@@ -161,30 +103,6 @@ export function formatTimeSlot(date: Date, format12h: boolean = true): string {
  */
 export function calculateDuration(start: Date, end: Date): number {
   return differenceInMinutes(end, start);
-}
-
-/**
- * Calculate appointment height (for calendar rendering)
- */
-export function calculateAppointmentHeight(
-  start: Date,
-  end: Date,
-  pixelsPerMinute: number = 2,
-): number {
-  const duration = calculateDuration(start, end);
-  return duration * pixelsPerMinute;
-}
-
-/**
- * Calculate appointment top position
- */
-export function calculateAppointmentTop(
-  appointmentStart: Date,
-  dayStart: Date,
-  pixelsPerMinute: number = 2,
-): number {
-  const minutesFromStart = differenceInMinutes(appointmentStart, dayStart);
-  return minutesFromStart * pixelsPerMinute;
 }
 
 /**
@@ -270,18 +188,6 @@ export function getBookingSourceColor(source: 'AI' | 'Manual' | 'Rescheduled'): 
     Rescheduled: '#F59E0B', // Orange
   };
   return colors[source];
-}
-
-/**
- * Get booking source styles (for gradients)
- */
-export function getBookingSourceGradient(source: 'AI' | 'Manual' | 'Rescheduled'): string {
-  const gradients = {
-    AI: 'linear-gradient(135deg, #3B82F6 0%, #60A5FA 100%)',
-    Manual: 'linear-gradient(135deg, #10B981 0%, #34D399 100%)',
-    Rescheduled: 'linear-gradient(135deg, #F59E0B 0%, #FBBF24 100%)',
-  };
-  return gradients[source];
 }
 
 /**
