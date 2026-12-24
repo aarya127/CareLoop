@@ -17,8 +17,11 @@ import {
   UserPlus,
   Bell,
   ChevronDown,
+  ClipboardList,
+  ScrollText,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/auth-context';
+import { MANAGEMENT_ROLES, type UserRole } from '@/lib/auth/types';
 
 interface AdminLayoutProps {
   children: React.ReactNode;
@@ -29,7 +32,7 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: number;
-  roles?: string[]; // Which roles can see this
+  roles?: UserRole[]; // Who can see this; everyone when left out
 }
 
 const navigation: NavItem[] = [
@@ -37,7 +40,7 @@ const navigation: NavItem[] = [
     name: 'Dashboard',
     href: '/admin',
     icon: Home,
-    roles: ['admin', 'doctor', 'hygienist', 'receptionist'],
+    roles: ['admin'],
   },
   {
     name: 'Users',
@@ -49,39 +52,48 @@ const navigation: NavItem[] = [
     name: 'Team',
     href: '/admin/team',
     icon: UserPlus,
-    roles: ['admin'],
+    roles: MANAGEMENT_ROLES,
   },
   {
     name: 'Patient List',
     href: '/admin/patients',
     icon: Users,
-    roles: ['admin', 'doctor', 'hygienist'],
   },
   {
     name: 'Calendar',
     href: '/admin/calendar',
     icon: Calendar,
-    roles: ['admin', 'doctor', 'hygienist', 'receptionist'],
+  },
+  {
+    name: 'Appointments',
+    href: '/admin/appointments',
+    icon: ClipboardList,
   },
   {
     name: 'AI Assistant',
     href: '/admin/ai-assistant',
     icon: Phone,
     badge: 3, // Active calls
-    roles: ['admin', 'doctor'],
+    roles: ['admin', 'manager', 'provider', 'staff'],
   },
   {
     name: 'Messaging',
     href: '/admin/messaging',
     icon: MessageSquare,
     badge: 12, // Unread messages
-    roles: ['admin', 'doctor', 'receptionist'],
+    roles: ['admin', 'manager', 'provider', 'staff'],
   },
   {
     name: 'Analytics',
     href: '/admin/analytics',
     icon: BarChart3,
-    roles: ['admin', 'doctor'],
+    roles: MANAGEMENT_ROLES,
+  },
+  {
+    name: 'Audit Log',
+    href: '/admin/audit',
+    icon: ScrollText,
+    roles: MANAGEMENT_ROLES,
   },
 ];
 
@@ -158,7 +170,8 @@ export function AdminLayout({ children }: AdminLayoutProps) {
               item.href === '/admin/patients' && pathname?.startsWith('/admin/patient-record');
             const isActive =
               pathname === item.href ||
-              pathname?.startsWith(item.href + '/') ||
+              // Every admin page sits under /admin, so the Dashboard needs an exact match.
+              (item.href !== '/admin' && pathname?.startsWith(item.href + '/')) ||
               isPatientsRecordRoute;
             return (
               <Link
@@ -255,7 +268,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
       {/* Main Content */}
       <div
         className={`
-          flex-1 transition-all duration-300 ease-in-out
+          min-w-0 flex-1 transition-all duration-300 ease-in-out
           ${sidebarOpen ? 'ml-64' : 'ml-20'}
         `}
       >
@@ -300,14 +313,16 @@ export function AdminLayout({ children }: AdminLayoutProps) {
 
               {topUserMenuOpen && (
                 <div className="absolute right-0 mt-2 w-48 bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden z-50">
-                  <Link
-                    href="/admin/settings"
-                    onClick={() => setTopUserMenuOpen(false)}
-                    className="flex items-center space-x-2 px-4 py-3 hover:bg-gray-50 transition-colors"
-                  >
-                    <Settings className="w-4 h-4 text-gray-500" />
-                    <span className="text-sm text-gray-700">Settings</span>
-                  </Link>
+                  {MANAGEMENT_ROLES.includes(user.role) && (
+                    <Link
+                      href="/admin/settings"
+                      onClick={() => setTopUserMenuOpen(false)}
+                      className="flex items-center space-x-2 px-4 py-3 hover:bg-gray-50 transition-colors"
+                    >
+                      <Settings className="w-4 h-4 text-gray-500" />
+                      <span className="text-sm text-gray-700">Settings</span>
+                    </Link>
+                  )}
                   <button
                     onClick={() => {
                       setTopUserMenuOpen(false);

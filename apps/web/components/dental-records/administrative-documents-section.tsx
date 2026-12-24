@@ -5,7 +5,8 @@
  * Consent forms, invoices, treatment plans, insurance claims, and other documents
  */
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText,
@@ -30,85 +31,109 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { ALLOWED_UPLOAD_TYPES, documentsApi, uploadProblem } from '@/lib/api/documents';
+import { localDay, type AdminDocumentDetails } from '@/lib/patient-record/admin-documents';
 import type { AdministrativeDocuments, AdministrativeDocument } from '@/lib/types/dental-record';
 
 interface AdminDocumentsSectionProps {
   patientId: string;
   adminDocuments: AdministrativeDocuments;
-  onUpdate?: (updates: Partial<AdministrativeDocuments>) => void;
+  /** Saves the details, storing `file` first when one is given. Rejects if the file isn't stored. */
+  onSave: (
+    details: AdminDocumentDetails,
+    file: File | null,
+    editing: AdministrativeDocument | null,
+  ) => Promise<void>;
 }
+
+const blankForm = (doc?: AdministrativeDocument): AdminDocumentDetails => ({
+  title: doc?.title ?? '',
+  document_type: doc?.document_type ?? 'consent_form',
+  status: doc?.status ?? 'pending',
+  date_issued: doc?.date_issued ?? localDay(),
+  linked_procedure: doc?.linked_procedure ?? '',
+  notes: doc?.notes ?? '',
+});
+
+/** A bare YYYY-MM-DD would otherwise be read as UTC and show as the day before. */
+const formatDay = (value: string) =>
+  new Date(value.length === 10 ? `${value}T00:00:00` : value).toLocaleDateString();
 
 export default function AdminDocumentsSection({
   patientId,
-  adminDocuments: initialAdminDocuments,
-  onUpdate,
+  adminDocuments,
+  onSave,
 }: AdminDocumentsSectionProps) {
-  const [adminDocuments, setAdminDocuments] =
-    useState<AdministrativeDocuments>(initialAdminDocuments);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDocument, setSelectedDocument] = useState<AdministrativeDocument | null>(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
-  const [editingDocumentId, setEditingDocumentId] = useState<string | null>(null);
-  const [documentForm, setDocumentForm] = useState({
-    title: '',
-    document_type: 'consent_form',
-    status: 'pending',
-    date_issued: new Date().toISOString().slice(0, 10),
-    file_format: 'pdf',
-    linked_procedure: '',
-    notes: '',
-  });
-
-  useEffect(() => {
-    setAdminDocuments(initialAdminDocuments);
-  }, [initialAdminDocuments]);
-
-  const commitAdminDocuments = (next: AdministrativeDocuments) => {
-    setAdminDocuments(next);
-    onUpdate?.(next);
-  };
+  const [editing, setEditing] = useState<AdministrativeDocument | null>(null);
+  const [documentForm, setDocumentForm] = useState(() => blankForm());
+  const [file, setFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
 
   const openDocumentEditor = (doc?: AdministrativeDocument) => {
-    setEditingDocumentId(doc?.id ?? null);
-    setDocumentForm({
-      title: doc?.title ?? '',
-      document_type: doc?.document_type ?? 'consent_form',
-      status: doc?.status ?? 'pending',
-      date_issued: doc?.date_issued ?? new Date().toISOString().slice(0, 10),
-      file_format: doc?.file_format ?? 'pdf',
-      linked_procedure: doc?.linked_procedure ?? '',
-      notes: doc?.notes ?? '',
-    });
+    setEditing(doc ?? null);
+    setDocumentForm(blankForm(doc));
+    setFile(null);
+    setFormError(null);
     setShowUploadModal(true);
   };
 
-  const saveDocument = () => {
-    if (!documentForm.title.trim()) return;
+  const closeDocumentEditor = () => {
+    if (!saving) setShowUploadModal(false);
+  };
 
-    const nextDoc: AdministrativeDocument = {
-      id: editingDocumentId ?? `doc-${Date.now().toString(36)}`,
-      title: documentForm.title.trim(),
-      document_type: documentForm.document_type as AdministrativeDocument['document_type'],
-      status: documentForm.status as AdministrativeDocument['status'],
-      date_issued: documentForm.date_issued,
-      file_format: documentForm.file_format as AdministrativeDocument['file_format'],
-      file_url: '#',
-      linked_procedure: documentForm.linked_procedure.trim() || undefined,
-      notes: documentForm.notes.trim() || undefined,
-    };
+  const chooseFile = (chosen: File | null) => {
+    const problem = chosen && uploadProblem(chosen);
+    setFormError(problem);
+    setFile(problem ? null : chosen);
+    if (chosen && !problem) {
+      setDocumentForm((prev) => ({
+        ...prev,
+        title: prev.title || chosen.name.replace(/\.[^.]+$/, ''),
+      }));
+    }
+  };
 
-    const nextDocuments = editingDocumentId
-      ? adminDocuments.documents.map((doc) => (doc.id === editingDocumentId ? nextDoc : doc))
-      : [nextDoc, ...adminDocuments.documents];
+  const saveDocument = async () => {
+    const title = documentForm.title.trim();
+    if (!editing && !file) return setFormError('Choose a file to upload.');
+    if (!title) return setFormError('Enter a title.');
+    if (!documentForm.date_issued) return setFormError('Enter a date.');
 
-    commitAdminDocuments({
-      ...adminDocuments,
-      documents: nextDocuments,
-    });
+    setSaving(true);
+    setFormError(null);
+    try {
+      await onSave(
+        {
+          ...documentForm,
+          title,
+          linked_procedure: documentForm.linked_procedure?.trim() || undefined,
+          notes: documentForm.notes?.trim() || undefined,
+        },
+        file,
+        editing,
+      );
+      setShowUploadModal(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Upload failed. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    setShowUploadModal(false);
-    setEditingDocumentId(null);
+  const openFile = async (doc: AdministrativeDocument) => {
+    setOpenError(null);
+    try {
+      const { url } = await documentsApi.getDownloadUrl(doc.id);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      setOpenError(`Couldn't open "${doc.title}". Please try again.`);
+    }
   };
 
   // Document categories
@@ -296,6 +321,12 @@ export default function AdminDocumentsSection({
             </div>
           </div>
 
+          <Link
+            href={`/admin/patients/${patientId}/documents`}
+            className="text-sm font-medium text-blue-600 hover:underline"
+          >
+            All files
+          </Link>
           <button
             onClick={() => openDocumentEditor()}
             className="flex items-center space-x-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
@@ -305,6 +336,15 @@ export default function AdminDocumentsSection({
           </button>
         </div>
       </div>
+
+      {openError && (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          {openError}
+        </p>
+      )}
 
       {/* Documents Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -346,13 +386,19 @@ export default function AdminDocumentsSection({
                     <StatusIcon className="w-3 h-3" />
                     <span>{statusInfo.label}</span>
                   </span>
-                  <span className="text-xs text-gray-500">{doc.file_format.toUpperCase()}</span>
+                  {doc.file_name ? (
+                    <span className="text-xs text-gray-500">{doc.file_format.toUpperCase()}</span>
+                  ) : (
+                    <span className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800">
+                      No file attached
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 mb-4 text-xs text-gray-600">
                   <div className="flex items-center space-x-2">
                     <Calendar className="w-3 h-3" />
-                    <span>Issued: {new Date(doc.date_issued).toLocaleDateString()}</span>
+                    <span>Issued: {formatDay(doc.date_issued)}</span>
                   </div>
                   {doc.linked_procedure && (
                     <div className="flex items-center space-x-2">
@@ -382,11 +428,20 @@ export default function AdminDocumentsSection({
                     <Eye className="w-3 h-3" />
                     <span>View</span>
                   </button>
-                  <button className="flex items-center justify-center px-3 py-1.5 bg-gray-100 text-gray-700 text-xs rounded-lg hover:bg-gray-200 transition-colors">
-                    <Download className="w-3 h-3" />
-                  </button>
+                  {doc.file_name && (
+                    <button
+                      onClick={() => openFile(doc)}
+                      aria-label={`Open file for ${doc.title}`}
+                      title="Open file"
+                      className="flex items-center justify-center px-3 py-1.5 bg-gray-100 text-gray-700 text-xs rounded-lg hover:bg-gray-200 transition-colors"
+                    >
+                      <Download className="w-3 h-3" />
+                    </button>
+                  )}
                   <button
                     onClick={() => openDocumentEditor(doc)}
+                    aria-label={`Edit ${doc.title}`}
+                    title="Edit"
                     className="flex items-center justify-center px-3 py-1.5 bg-gray-100 text-gray-700 text-xs rounded-lg hover:bg-gray-200 transition-colors"
                   >
                     <Edit className="w-3 h-3" />
@@ -474,15 +529,17 @@ export default function AdminDocumentsSection({
                       </p>
                     </div>
                     <div className="bg-gray-50 rounded-lg p-4">
-                      <p className="text-xs text-gray-600 mb-1">Upload Date</p>
+                      <p className="text-xs text-gray-600 mb-1">Date Issued</p>
                       <p className="text-sm font-medium text-gray-900">
-                        {new Date(selectedDocument.date_issued).toLocaleDateString()}
+                        {formatDay(selectedDocument.date_issued)}
                       </p>
                     </div>
                     <div className="bg-gray-50 rounded-lg p-4">
                       <p className="text-xs text-gray-600 mb-1">File Format</p>
                       <p className="text-sm font-medium text-gray-900">
-                        {selectedDocument.file_format.toUpperCase()}
+                        {selectedDocument.file_name
+                          ? selectedDocument.file_format.toUpperCase()
+                          : 'None'}
                       </p>
                     </div>
                   </div>
@@ -519,15 +576,15 @@ export default function AdminDocumentsSection({
                     </div>
                   )}
 
-                  {/* Document Preview Placeholder */}
-                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-12 text-center">
-                    <FileText className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-                    <p className="text-gray-600 font-medium mb-2">Document Preview</p>
-                    <p className="text-sm text-gray-500">
-                      {selectedDocument.file_format.toUpperCase()} file viewer will be displayed
-                      here
+                  {selectedDocument.file_name ? (
+                    <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-700">
+                      Stored file: <span className="font-medium">{selectedDocument.file_name}</span>
                     </p>
-                  </div>
+                  ) : (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                      No file is attached. Only these details were saved. Use Edit to add the file.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -540,10 +597,15 @@ export default function AdminDocumentsSection({
                   Close
                 </button>
                 <div className="flex items-center space-x-3">
-                  <button className="flex items-center space-x-2 px-6 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors">
-                    <Download className="w-4 h-4" />
-                    <span>Download</span>
-                  </button>
+                  {selectedDocument.file_name && (
+                    <button
+                      onClick={() => openFile(selectedDocument)}
+                      className="flex items-center space-x-2 px-6 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Open File</span>
+                    </button>
+                  )}
                   {selectedDocument.status === 'pending' && (
                     <button className="flex items-center space-x-2 px-6 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors">
                       <FileSignature className="w-4 h-4" />
@@ -565,7 +627,7 @@ export default function AdminDocumentsSection({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
-            onClick={() => setShowUploadModal(false)}
+            onClick={closeDocumentEditor}
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
@@ -576,10 +638,10 @@ export default function AdminDocumentsSection({
             >
               <div className="flex items-center justify-between mb-6">
                 <h2 className="text-xl font-bold text-gray-900">
-                  {editingDocumentId ? 'Edit Document' : 'Upload New Document'}
+                  {editing ? 'Edit Document' : 'Upload New Document'}
                 </h2>
                 <button
-                  onClick={() => setShowUploadModal(false)}
+                  onClick={closeDocumentEditor}
                   className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
                 >
                   <X className="w-5 h-5 text-gray-600" />
@@ -587,6 +649,29 @@ export default function AdminDocumentsSection({
               </div>
 
               <div className="space-y-3 mb-6">
+                {editing?.file_name ? (
+                  <p className="text-sm text-gray-600">Stored file: {editing.file_name}</p>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor="admin-document-file"
+                      className="mb-1 block text-sm font-medium text-gray-700"
+                    >
+                      {editing ? 'File (none attached yet)' : 'File'}
+                    </label>
+                    <input
+                      id="admin-document-file"
+                      type="file"
+                      accept={ALLOWED_UPLOAD_TYPES.join(',')}
+                      disabled={saving}
+                      onChange={(e) => chooseFile(e.target.files?.[0] ?? null)}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      PDF, Word, image or text file, up to 50 MB
+                    </p>
+                  </div>
+                )}
                 <input
                   value={documentForm.title}
                   onChange={(e) => setDocumentForm((prev) => ({ ...prev, title: e.target.value }))}
@@ -596,7 +681,10 @@ export default function AdminDocumentsSection({
                 <select
                   value={documentForm.document_type}
                   onChange={(e) =>
-                    setDocumentForm((prev) => ({ ...prev, document_type: e.target.value }))
+                    setDocumentForm((prev) => ({
+                      ...prev,
+                      document_type: e.target.value as AdministrativeDocument['document_type'],
+                    }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg"
                 >
@@ -607,10 +695,18 @@ export default function AdminDocumentsSection({
                   <option value="prescription">Prescription</option>
                   <option value="referral_letter">Referral Letter</option>
                   <option value="hipaa_authorization">HIPAA Authorization</option>
+                  <option value="insurance_card">Insurance Card</option>
+                  <option value="lab_report">Lab Report</option>
+                  <option value="other">Other</option>
                 </select>
                 <select
                   value={documentForm.status}
-                  onChange={(e) => setDocumentForm((prev) => ({ ...prev, status: e.target.value }))}
+                  onChange={(e) =>
+                    setDocumentForm((prev) => ({
+                      ...prev,
+                      status: e.target.value as AdministrativeDocument['status'],
+                    }))
+                  }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg"
                 >
                   <option value="pending">Pending</option>
@@ -644,18 +740,25 @@ export default function AdminDocumentsSection({
                 />
               </div>
 
+              {formError && (
+                <p role="alert" className="mb-4 text-sm text-red-700">
+                  {formError}
+                </p>
+              )}
+
               <div className="flex items-center justify-end space-x-3">
                 <button
-                  onClick={() => setShowUploadModal(false)}
+                  onClick={closeDocumentEditor}
                   className="px-6 py-2 text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={saveDocument}
-                  className="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
+                  disabled={saving}
+                  className="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-60"
                 >
-                  {editingDocumentId ? 'Save Changes' : 'Upload'}
+                  {saving ? (file ? 'Uploading…' : 'Saving…') : editing ? 'Save Changes' : 'Upload'}
                 </button>
               </div>
             </motion.div>

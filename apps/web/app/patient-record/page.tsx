@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import ChartHeader from '@/components/emr/chart-header';
 import InviteToPortalButton from '@/components/emr/invite-to-portal-button';
+import PatientPageLinks from '@/components/patients/patient-page-links';
 import OverdueTasks from '@/components/emr/overdue-tasks';
 import EncountersPanel from '@/components/emr/encounters-panel';
 import TimelinePanel from '@/components/emr/timeline-panel';
@@ -40,9 +41,14 @@ import {
   STATUS_COLORS,
   type TreatmentRecord,
 } from '@/lib/api/treatments';
-import { documentsApi, computeSha256Hex } from '@/lib/api/documents';
+import { documentsApi, uploadPatientFile } from '@/lib/api/documents';
 import { PUBLIC_API_URL } from '@/lib/config/api-client';
 import { syncEmrMedicalSlices, syncToothChart, syncEmrPerioExams } from '@/lib/api/emr-mappers';
+import {
+  categoryForType,
+  fileFormat,
+  type AdminDocumentDetails,
+} from '@/lib/patient-record/admin-documents';
 import { createRecordLoaders } from '@/lib/patient-record/loaders';
 import { readyState, type LoadFailure, type SectionState } from '@/lib/patient-record/load-state';
 import { persistableProfile } from '@/lib/patient-record/profile';
@@ -51,6 +57,7 @@ import type {
   MedicalHistory,
   ClinicalChart,
   PeriodontalRecords,
+  AdministrativeDocument,
   AdministrativeDocuments,
   RadiographicRecord,
 } from '@/lib/types/dental-record';
@@ -334,34 +341,42 @@ function PatientRecordContent() {
     }
   };
 
+  /** Store the file first, so an entry never claims a file that isn't there. */
+  const handleSaveAdminDocument = async (
+    details: AdminDocumentDetails,
+    file: File | null,
+    editing: AdministrativeDocument | null,
+  ) => {
+    if (!patientRecord || docsState.status !== 'ready') {
+      throw new Error('The documents are not loaded yet');
+    }
+    const stored = file && {
+      id: await uploadPatientFile(
+        patientRecord.patient_id,
+        categoryForType(details.document_type),
+        file,
+      ),
+      file_name: file.name,
+      file_format: fileFormat(file.name),
+    };
+    const base = editing ?? stored;
+    if (!base) throw new Error('Choose a file to upload');
+
+    const saved: AdministrativeDocument = { ...base, ...stored, ...details };
+    const { documents } = docsState.data;
+    await handleUpdateAdminDocuments({
+      documents: editing
+        ? documents.map((doc) => (doc.id === editing.id ? saved : doc))
+        : [saved, ...documents],
+    });
+  };
+
   const handleUploadRadiograph = async (file: File) => {
     if (!loaders || !patientRecord || imagingState.status !== 'ready') {
       throw new Error('Imaging is not loaded yet');
     }
 
-    // Route imaging through the presigned-S3 flow (upload-url → PUT → confirm)
-    // instead of embedding a base64 data URL in the record JSON.
-    const checksum = await computeSha256Hex(file);
-    const { uploadUrl, documentId } = await documentsApi.getUploadUrl({
-      patientId: patientRecord.patient_id,
-      category: 'radiograph',
-      fileName: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      sizeBytes: file.size,
-      checksumSha256: checksum,
-    });
-
-    const putRes = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': file.type || 'application/octet-stream',
-        'x-amz-server-side-encryption': 'AES256',
-      },
-      body: file,
-    });
-    if (!putRes.ok) throw new Error(`Upload to storage failed (${putRes.status})`);
-
-    await documentsApi.confirmUpload(documentId, checksum);
+    const documentId = await uploadPatientFile(patientRecord.patient_id, 'radiograph', file);
     // Resolve a short-lived URL so the image renders immediately.
     const { url } = await documentsApi.getDownloadUrl(documentId);
 
@@ -556,7 +571,8 @@ function PatientRecordContent() {
               onBack={handleClose}
               onQuickAdd={(kind) => setActiveTab(kind === 'note' ? 'encounters' : 'history')}
             />
-            <div className="mt-3 flex justify-end">
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <PatientPageLinks patientId={profile.patient_id} />
               <InviteToPortalButton patientId={profile.patient_id} />
             </div>
             <OverdueTasks patientId={profile.patient_id} />
@@ -900,7 +916,7 @@ function PatientRecordContent() {
                   <AdminDocumentsSection
                     patientId={profile.patient_id}
                     adminDocuments={data}
-                    onUpdate={handleUpdateAdminDocuments}
+                    onSave={handleSaveAdminDocument}
                   />
                 )}
               </SectionGate>

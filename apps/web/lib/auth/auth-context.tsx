@@ -6,24 +6,15 @@ import { ROLE_SCOPES } from './types';
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-// Map backend DB roles to frontend UserRole
-// Accepts the API's `roles` array or a single role name, case-insensitively.
-// Backend role names are canonically lowercase (admin, manager, staff,
-// service_account, provider, hygienist); older seed data may be uppercase.
+// Most senior first, for anyone holding more than one role.
+const ROLE_ORDER: UserRole[] = ['admin', 'manager', 'provider', 'hygienist', 'staff'];
+
+// Accepts the API's `roles` array or a single role name, case-insensitively; older seed
+// data may be uppercase. An unknown role gets the most limited menu.
 function mapBackendRole(backendRole: string | string[] | undefined): UserRole {
-  const name = (Array.isArray(backendRole) ? backendRole[0] : backendRole)?.toLowerCase();
-  switch (name) {
-    case 'admin':
-    case 'service_account':
-      return 'admin';
-    case 'hygienist':
-      return 'hygienist';
-    case 'manager':
-    case 'provider':
-    case 'staff':
-    default:
-      return 'doctor';
-  }
+  const names = [backendRole ?? []].flat().map((name) => name.toLowerCase());
+  if (names.includes('service_account')) return 'admin';
+  return ROLE_ORDER.find((role) => names.includes(role)) ?? 'staff';
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -86,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (patientId: string): boolean => {
       if (!user) return false;
       if (user.role === 'admin' || user.scopes.includes('ADMIN_ACCESS')) return true;
-      if (user.role === 'doctor' && user.assignedPatientIds) {
+      if (user.role === 'provider' && user.assignedPatientIds) {
         return user.assignedPatientIds.includes(patientId);
       }
       return true;

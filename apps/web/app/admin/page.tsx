@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Activity,
   ArrowDownRight,
@@ -16,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { PUBLIC_API_URL as API_URL } from '@/lib/config/api-client';
+import { useAuth } from '@/lib/auth/auth-context';
 import type { AdminOverview } from '@/lib/api/analytics';
 
 function StatTile({
@@ -65,10 +67,18 @@ function StatTile({
 }
 
 export default function AdminDashboard() {
+  const router = useRouter();
+  const isAdmin = useAuth().user?.role === 'admin';
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // These figures are for admins only, so everyone else starts on the calendar.
+    if (!isAdmin) {
+      router.replace('/admin/calendar');
+      return;
+    }
+
     let mounted = true;
 
     (async () => {
@@ -87,7 +97,7 @@ export default function AdminDashboard() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [isAdmin, router]);
 
   const cards = useMemo(() => {
     if (!overview) return [];
@@ -120,6 +130,8 @@ export default function AdminDashboard() {
       },
     ];
   }, [overview]);
+
+  if (!isAdmin) return null;
 
   return (
     <div className="relative space-y-6 overflow-hidden rounded-3xl bg-[#f3f6fb] p-4 md:p-6">

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '@/lib/auth/auth-context';
 import { UserPlus, Copy, Check, X, Mail } from 'lucide-react';
 
 interface Invite {
@@ -15,6 +16,9 @@ interface Invite {
 const ROLES = ['staff', 'manager', 'provider', 'hygienist', 'admin'] as const;
 
 export default function TeamPage() {
+  const { user } = useAuth();
+  // Only an admin may invite another admin.
+  const roles = ROLES.filter((r) => r !== 'admin' || user?.role === 'admin');
   const [invites, setInvites] = useState<Invite[]>([]);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState('');
@@ -126,7 +130,7 @@ export default function TeamPage() {
               onChange={(e) => setRole(e.target.value)}
               className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-slate-900 outline-none focus:border-[#3e8ba8] focus:ring-2 focus:ring-[#99d6e4]"
             >
-              {ROLES.map((r) => (
+              {roles.map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>

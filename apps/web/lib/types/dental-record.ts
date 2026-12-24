@@ -495,13 +495,17 @@ export interface AdministrativeDocument {
     | 'referral_letter'
     | 'lab_prescription'
     | 'prescription'
-    | 'correspondence';
+    | 'correspondence'
+    | 'insurance_card'
+    | 'lab_report'
+    | 'other';
   title: string;
   status: 'pending' | 'signed' | 'approved' | 'rejected' | 'archived' | 'void';
   date_issued: string;
   date_signed?: string;
-  file_url: string;
-  file_format: 'pdf' | 'jpg' | 'png' | 'docx';
+  /** The stored file's name. Missing when only the details were ever saved. */
+  file_name?: string;
+  file_format: string;
   linked_appointment_id?: string;
   linked_procedure?: string;
   signed_by?: DocumentSignature[];

@@ -2,8 +2,9 @@
 
 import { use, useEffect, useRef, useState } from 'react';
 import {
+  ALLOWED_UPLOAD_TYPES,
   documentsApi,
-  computeSha256Hex,
+  uploadPatientFile,
   formatBytes,
   CATEGORY_LABELS,
   type DocumentRecord,
@@ -11,18 +12,6 @@ import {
 import { Button } from '@/components/ui/button';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-
-const ALLOWED_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/gif',
-  'image/webp',
-  'image/heic',
-  'application/pdf',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'text/plain',
-];
 
 const CATEGORIES = Object.entries(CATEGORY_LABELS);
 
@@ -58,7 +47,6 @@ export default function PatientDocumentsPage({ params }: Props) {
   const [uploadCategory, setUploadCategory] = useState('other');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
 
   // Delete confirmation
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -83,53 +71,15 @@ export default function PatientDocumentsPage({ params }: Props) {
     if (!file) return;
     e.target.value = ''; // reset so same file can be re-selected
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setUploadError(`File type "${file.type}" is not allowed.`);
-      return;
-    }
-    if (file.size > 50 * 1024 * 1024) {
-      setUploadError('File exceeds the 50 MB limit.');
-      return;
-    }
-
     setUploading(true);
     setUploadError(null);
-    setUploadProgress('Computing checksum…');
-
     try {
-      const checksum = await computeSha256Hex(file);
-
-      setUploadProgress('Requesting upload URL…');
-      const { uploadUrl, documentId } = await documentsApi.getUploadUrl({
-        patientId,
-        category: uploadCategory,
-        fileName: file.name,
-        mimeType: file.type,
-        sizeBytes: file.size,
-        checksumSha256: checksum,
-      });
-
-      setUploadProgress('Uploading to storage…');
-      const putRes = await fetch(uploadUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': file.type,
-          'x-amz-server-side-encryption': 'AES256',
-        },
-        body: file,
-      });
-      if (!putRes.ok) throw new Error('Storage PUT failed');
-
-      setUploadProgress('Confirming upload…');
-      await documentsApi.confirmUpload(documentId, checksum);
-
-      setUploadProgress(null);
+      await uploadPatientFile(patientId, uploadCategory, file);
       refresh();
     } catch (err: any) {
       setUploadError(err?.message ?? 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
-      setUploadProgress(null);
     }
   }
 
@@ -185,14 +135,14 @@ export default function PatientDocumentsPage({ params }: Props) {
           </select>
 
           <Button onClick={() => fileInputRef.current?.click()} disabled={uploading}>
-            {uploading ? (uploadProgress ?? 'Uploading…') : 'Upload File'}
+            {uploading ? 'Uploading…' : 'Upload File'}
           </Button>
 
           {/* Hidden file input */}
           <input
             ref={fileInputRef}
             type="file"
-            accept={ALLOWED_TYPES.join(',')}
+            accept={ALLOWED_UPLOAD_TYPES.join(',')}
             className="hidden"
             onChange={handleFileSelected}
           />

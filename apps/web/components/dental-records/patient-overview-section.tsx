@@ -472,7 +472,7 @@ export default function PatientOverview({
             <p className="text-sm text-gray-600">
               Balances and payments are on the{' '}
               <a
-                href={`/patients/${profile.patient_id}/billing`}
+                href={`/admin/patients/${profile.patient_id}/billing`}
                 className="font-medium text-[#2f6f95] hover:underline"
               >
                 billing page

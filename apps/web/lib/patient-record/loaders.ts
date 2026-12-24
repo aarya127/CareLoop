@@ -14,6 +14,7 @@ import type {
   PeriodontalRecords,
   RadiographicRecord,
 } from '../types/dental-record';
+import { mergeAdminDocuments } from './admin-documents';
 import {
   emptyAdminDocuments,
   emptyClinicalChart,
@@ -154,13 +155,17 @@ export function createRecordLoaders(apiBaseUrl: string, patientId: string) {
     async loadAdminDocuments(): Promise<SectionState<AdministrativeDocuments>> {
       const saved = await section<AdministrativeDocuments>('adminDocuments');
       if (saved.kind === 'error') return errorState(saved.reason);
-      return readyState(
-        {
-          ...emptyAdminDocuments(patientId),
-          ...(saved.kind === 'data' ? saved.data : {}),
-        },
-        saved.kind === 'empty',
-      );
+      const admin: AdministrativeDocuments = {
+        ...emptyAdminDocuments(patientId),
+        ...(saved.kind === 'data' ? saved.data : {}),
+      };
+      try {
+        const files = await documentsApi.listByPatient(patientId);
+        const documents = mergeAdminDocuments(admin.documents ?? [], files);
+        return readyState({ ...admin, documents }, documents.length === 0);
+      } catch (err) {
+        return errorState(failureFromError(err));
+      }
     },
 
     /** Imaging lives in the Documents (S3) API; the legacy section list is used only when it has none. */

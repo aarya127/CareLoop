@@ -17,8 +17,12 @@ export type AuthScope =
   | 'ADMIN_ACCESS'
   | 'PII_REVEAL';
 
-// User roles
-export type UserRole = 'admin' | 'doctor' | 'hygienist' | 'receptionist' | 'billing';
+// User roles, named as the API names them
+export type UserRole = 'admin' | 'manager' | 'provider' | 'hygienist' | 'staff';
+
+// Who the API lets in; keep in step with the API's auth.constants.ts.
+export const MANAGEMENT_ROLES: UserRole[] = ['admin', 'manager'];
+export const FRONT_OFFICE_ROLES: UserRole[] = ['admin', 'manager', 'staff'];
 
 // User session
 export interface AuthUser {
@@ -72,6 +76,18 @@ export interface SignupInput {
   password: string;
 }
 
+const TEAM_SCOPES: AuthScope[] = [
+  'PATIENT_READ',
+  'PATIENT_WRITE',
+  'APPT_READ',
+  'APPT_WRITE',
+  'COMMS_READ',
+  'COMMS_WRITE',
+  'VOIP_CALL',
+  'VOIP_RECORD',
+  'PII_REVEAL',
+];
+
 // Role-based scope mappings
 export const ROLE_SCOPES: Record<UserRole, AuthScope[]> = {
   admin: [
@@ -87,26 +103,8 @@ export const ROLE_SCOPES: Record<UserRole, AuthScope[]> = {
     'ADMIN_ACCESS',
     'PII_REVEAL',
   ],
-  doctor: [
-    'PATIENT_READ',
-    'PATIENT_WRITE',
-    'APPT_READ',
-    'APPT_WRITE',
-    'COMMS_READ',
-    'COMMS_WRITE',
-    'VOIP_CALL',
-    'VOIP_RECORD',
-    'PII_REVEAL',
-  ],
+  manager: TEAM_SCOPES,
+  provider: TEAM_SCOPES,
+  staff: TEAM_SCOPES,
   hygienist: ['PATIENT_READ', 'APPT_READ', 'APPT_WRITE', 'COMMS_READ', 'COMMS_WRITE', 'VOIP_CALL'],
-  receptionist: [
-    'PATIENT_READ',
-    'APPT_READ',
-    'APPT_WRITE',
-    'COMMS_READ',
-    'COMMS_WRITE',
-    'VOIP_CALL',
-    'VOIP_RECORD',
-  ],
-  billing: ['PATIENT_READ', 'APPT_READ', 'PII_REVEAL'],
 };
