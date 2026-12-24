@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { prisma } from '@careloop/db';
 import { ALL_QUEUES } from './queues';
 
@@ -53,12 +53,16 @@ export class JobsService {
     };
   }
 
-  /** Returns dead-lettered jobs from the DB (all retries exhausted). */
-  async listFailedJobs(filter?: { queue?: string; practiceId?: string; limit?: number }) {
+  /**
+   * Returns the practice's dead-lettered jobs (all retries exhausted). `data` can
+   * contain patient contact details and message text, so practiceId is required
+   * and must come from the session. Records with no practiceId are never returned.
+   */
+  async listFailedJobs(practiceId: string, filter?: { queue?: string; limit?: number }) {
     return prisma.failedJob.findMany({
       where: {
+        practiceId,
         ...(filter?.queue ? { queue: filter.queue } : {}),
-        ...(filter?.practiceId ? { practiceId: filter.practiceId } : {}),
         retriedAt: null, // only show unresolved
       },
       orderBy: { failedAt: 'desc' },
@@ -67,7 +71,13 @@ export class JobsService {
   }
 
   /** Marks a dead-letter record as retried (caller must re-enqueue separately). */
-  async markRetried(id: string) {
+  async markRetried(practiceId: string, id: string) {
+    const job = await prisma.failedJob.findFirst({
+      where: { id, practiceId },
+      select: { id: true },
+    });
+    if (!job) throw new NotFoundException('Failed job not found');
+
     return prisma.failedJob.update({
       where: { id },
       data: { retriedAt: new Date() },
