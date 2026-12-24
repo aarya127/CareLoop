@@ -66,7 +66,7 @@ export class UsersService {
     const user = await prisma.user.findFirst({ where: { id, practiceId }, select: { id: true } });
     if (!user) throw new NotFoundException('User not found');
 
-    return prisma.user.update({
+    const updated = await prisma.user.update({
       where: { id },
       data: {
         ...(dto.firstName !== undefined ? { firstName: dto.firstName.trim() } : {}),
@@ -84,6 +84,8 @@ export class UsersService {
         deletedReason: true,
       },
     });
+    await this.sessionService.refreshUserSessions(id);
+    return updated;
   }
 
   async remove(practiceId: string, actorUserId: string, id: string, reason?: string): Promise<any> {

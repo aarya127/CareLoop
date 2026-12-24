@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   practiceUpdate: vi.fn(),
   transaction: vi.fn(),
   revokeAllUserSessions: vi.fn(),
+  refreshUserSessions: vi.fn(),
 }));
 
 vi.mock('@careloop/db', () => ({
@@ -93,7 +94,7 @@ describe('UsersService session revocation', () => {
 
   it('rejects empty user updates and normalizes allowed names', async () => {
     const service = new UsersService({
-      revokeAllUserSessions: mocks.revokeAllUserSessions,
+      refreshUserSessions: mocks.refreshUserSessions,
     } as any);
 
     await expect(service.update('practice-A', 'user-A', {})).rejects.toBeInstanceOf(
@@ -104,5 +105,7 @@ describe('UsersService session revocation', () => {
     expect(mocks.userUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: { firstName: 'Ada' } }),
     );
+    // Signed-in sessions hold a copy of the name.
+    expect(mocks.refreshUserSessions).toHaveBeenCalledWith('user-A');
   });
 });

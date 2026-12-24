@@ -724,20 +724,15 @@ export class AuthService {
   async validateSession(token: string): Promise<{ user: AuthUser; sessionId: string } | null> {
     try {
       const session = await this.sessionService.validateSession(token);
-      const user = await prisma.user.findUnique({
-        where: { id: session.userId },
-        select: { id: true, email: true, firstName: true, lastName: true, practiceId: true },
-      });
-      if (!user) return null;
       return {
         user: {
-          id: user.id,
-          email: user.email,
+          id: session.userId,
+          email: session.email,
           role: session.roles[0] ?? 'STAFF',
           roles: session.roles.length > 0 ? session.roles : ['STAFF'],
-          firstName: user.firstName ?? '',
-          lastName: user.lastName ?? '',
-          practiceId: user.practiceId,
+          firstName: session.firstName,
+          lastName: session.lastName,
+          practiceId: session.practiceId,
         },
         sessionId: session.sessionId,
       };

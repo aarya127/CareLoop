@@ -61,19 +61,9 @@ export class PatientSessionService {
     try {
       const redis = getRedisClient();
       const cached = await redis.get(cacheKey);
-      if (cached) {
-        const ctx = JSON.parse(cached) as PatientSessionContext;
-        void prisma.patientSession
-          .updateMany({
-            where: { sessionTokenHash: tokenHash, revokedAt: null },
-            data: {
-              lastSeenAt: new Date(),
-              idleExpiresAt: new Date(Date.now() + authConfig.sessionIdleTtlSeconds * 1000),
-            },
-          })
-          .catch(() => {});
-        return ctx;
-      }
+      // The entry lives for at most a minute, so the check below still extends the
+      // idle timeout once a minute while the patient is active.
+      if (cached) return JSON.parse(cached) as PatientSessionContext;
     } catch {
       // Redis unavailable — fall through to DB
     }
@@ -101,13 +91,15 @@ export class PatientSessionService {
       throw new UnauthorizedException('Session expired');
     }
 
-    await prisma.patientSession.update({
-      where: { id: session.id },
+    const { count } = await prisma.patientSession.updateMany({
+      where: { id: session.id, revokedAt: null },
       data: {
         lastSeenAt: now,
         idleExpiresAt: new Date(Date.now() + authConfig.sessionIdleTtlSeconds * 1000),
       },
     });
+    // Revoked since it was read above: refuse it rather than cache it again.
+    if (count === 0) throw new UnauthorizedException('Session not found');
 
     const ctx: PatientSessionContext = {
       sessionId: session.id,
@@ -131,15 +123,16 @@ export class PatientSessionService {
   async revokeSession(rawToken: string, reason = 'logout'): Promise<void> {
     if (!rawToken) return;
     const tokenHash = hashToken(rawToken);
+    await prisma.patientSession.updateMany({
+      where: { sessionTokenHash: tokenHash, revokedAt: null },
+      data: { revokedAt: new Date(), revokeReason: reason },
+    });
+    // After the update: evicting first lets a request in between cache it again.
     try {
       await getRedisClient().del(patientSessionCacheKey(tokenHash));
     } catch {
       /* non-fatal */
     }
-    await prisma.patientSession.updateMany({
-      where: { sessionTokenHash: tokenHash, revokedAt: null },
-      data: { revokedAt: new Date(), revokeReason: reason },
-    });
   }
 
   /**

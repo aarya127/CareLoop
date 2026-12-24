@@ -71,7 +71,7 @@ describe('patient portal tenant/record isolation', () => {
         portalCredential: { status: 'active', practiceId: 'practice-A' },
       },
     });
-    mocks.patientSessionUpdate.mockResolvedValue({});
+    mocks.patientSessionUpdateMany.mockResolvedValue({ count: 1 });
 
     const guard = new PatientAuthGuard(new PatientSessionService());
     const req: any = {

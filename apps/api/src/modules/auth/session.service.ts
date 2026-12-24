@@ -10,7 +10,8 @@ export const SESSION_COOKIE = 'cl_session';
 // revocations propagate within one minute, long enough to avoid per-request
 // DB round-trips under normal load).
 const SESSION_CACHE_TTL_SECONDS = 60;
-const SESSION_CACHE_VERSION = 'v1';
+// Bump when SessionContext changes shape, so entries from an older release are not read.
+const SESSION_CACHE_VERSION = 'v2';
 
 function sessionCacheKey(tokenHash: string): string {
   return `sess:${SESSION_CACHE_VERSION}:${tokenHash}`;
@@ -29,10 +30,17 @@ export type SessionContext = {
   sessionId: string;
   userId: string;
   roles: string[];
+  email: string;
+  firstName: string;
+  lastName: string;
+  practiceId: string;
 };
 
 @Injectable()
 export class SessionService {
+  /** Database checks under way, by token hash. A page sends many requests at once. */
+  private readonly pendingChecks = new Map<string, Promise<SessionContext>>();
+
   async createSession(params: {
     userId: string;
     ip?: string;
@@ -68,30 +76,28 @@ export class SessionService {
     const cacheKey = sessionCacheKey(tokenHash);
 
     // ── L1: Redis cache ──────────────────────────────────────────────────────
-    // Avoids a DB round-trip on every authenticated request.
-    // Cache is invalidated immediately on revocation.
+    // Avoids any DB work on most authenticated requests. The entry lives for at most
+    // a minute, so the check below still runs, and still extends the idle timeout,
+    // once a minute while someone is active. Revocation evicts it immediately.
     try {
       const redis = getRedisClient();
       const cached = await redis.get(cacheKey);
-      if (cached) {
-        const ctx = JSON.parse(cached) as SessionContext;
-        // Update lastSeenAt async — don't block the request on it
-        void prisma.session
-          .updateMany({
-            where: { sessionTokenHash: tokenHash, revokedAt: null },
-            data: {
-              lastSeenAt: new Date(),
-              idleExpiresAt: new Date(Date.now() + authConfig.sessionIdleTtlSeconds * 1000),
-            },
-          })
-          .catch(() => {});
-        return ctx;
-      }
+      if (cached) return JSON.parse(cached) as SessionContext;
     } catch {
       // Redis unavailable — fall through to DB
     }
 
-    // ── L2: DB lookup ────────────────────────────────────────────────────────
+    // ── L2: DB lookup, shared by requests that arrive together ───────────────
+    const pending = this.pendingChecks.get(tokenHash);
+    if (pending) return pending;
+    const check = this.checkSessionInDb(tokenHash).finally(() =>
+      this.pendingChecks.delete(tokenHash),
+    );
+    this.pendingChecks.set(tokenHash, check);
+    return check;
+  }
+
+  private async checkSessionInDb(tokenHash: string): Promise<SessionContext> {
     const session = await prisma.session.findUnique({
       where: { sessionTokenHash: tokenHash },
       include: {
@@ -127,18 +133,24 @@ export class SessionService {
       throw new UnauthorizedException('Session expired');
     }
 
-    await prisma.session.update({
-      where: { id: session.id },
+    const { count } = await prisma.session.updateMany({
+      where: { id: session.id, revokedAt: null },
       data: {
         lastSeenAt: now,
         idleExpiresAt: new Date(Date.now() + authConfig.sessionIdleTtlSeconds * 1000),
       },
     });
+    // Revoked since it was read above: refuse it rather than cache it again.
+    if (count === 0) throw new UnauthorizedException('Session not found');
 
     const ctx: SessionContext = {
       sessionId: session.id,
       userId: session.userId,
       roles: session.user.roles.map((item) => item.role.name),
+      email: session.user.email,
+      firstName: session.user.firstName ?? '',
+      lastName: session.user.lastName ?? '',
+      practiceId: session.user.practiceId,
     };
 
     // Cache the validated context for subsequent requests
@@ -146,7 +158,7 @@ export class SessionService {
     if (cacheTtl > 0) {
       try {
         const redis = getRedisClient();
-        await redis.set(cacheKey, JSON.stringify(ctx), 'EX', cacheTtl);
+        await redis.set(sessionCacheKey(tokenHash), JSON.stringify(ctx), 'EX', cacheTtl);
       } catch {
         // Non-fatal — next request will re-validate from DB
       }
@@ -158,12 +170,6 @@ export class SessionService {
   async revokeSession(rawToken: string, reason = 'logout'): Promise<void> {
     if (!rawToken) return;
     const tokenHash = hashToken(rawToken);
-    // Evict from cache immediately so subsequent requests re-validate from DB
-    try {
-      await getRedisClient().del(sessionCacheKey(tokenHash));
-    } catch {
-      /* non-fatal */
-    }
     await prisma.session.updateMany({
       where: {
         sessionTokenHash: tokenHash,
@@ -174,6 +180,8 @@ export class SessionService {
         revokeReason: reason,
       },
     });
+    // After the update: evicting first lets a request in between cache it again.
+    await this.evictCachedSessions([tokenHash]);
   }
 
   async revokeAllUserSessions(userId: string, reason = 'security_event'): Promise<void> {
@@ -196,6 +204,15 @@ export class SessionService {
       },
     });
 
+    await this.evictCachedSessions(sessions.map((s) => s.sessionTokenHash));
+  }
+
+  /** Make a user's open sessions pick up changed details, such as a new name. */
+  async refreshUserSessions(userId: string): Promise<void> {
+    const sessions = await prisma.session.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { sessionTokenHash: true },
+    });
     await this.evictCachedSessions(sessions.map((s) => s.sessionTokenHash));
   }
 
