@@ -980,24 +980,14 @@ model PaymentRecord {
 // DOCUMENTS
 // ============================================================================
 
-// Document categories (removed 'xray' category)
-enum DocumentCategory {
-  consent
-  insurance_card
-  lab_report
-  referral
-  other
-  radiograph
-  clinical_photo
-  treatment_plan
-}
-
 model Document {
   id             String           @id @default(cuid())
   practiceId     String
   patientId      String?
   uploadedBy     String?
-  category       DocumentCategory
+  // TEXT, not an enum: the generated search_vector column reads it, and Postgres
+  // does not allow enum casts there. The API validates the allowed values.
+  category       String
   fileName       String
   mimeType       String
   storageKey     String // S3 key — never expose directly

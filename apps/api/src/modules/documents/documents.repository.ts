@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import type { DocumentCategory } from '@prisma/client';
 import { prisma } from '../../config/database';
 
 @Injectable()
@@ -12,7 +11,7 @@ export class DocumentsRepository {
         patientId,
         practiceId,
         status: 'active',
-        ...(category ? { category: category as DocumentCategory } : {}),
+        ...(category ? { category } : {}),
       },
       orderBy: { uploadedAt: 'desc' },
     });
@@ -42,7 +41,7 @@ export class DocumentsRepository {
     checksumSha256?: string;
   }): Promise<any> {
     return this.prisma.document.create({
-      data: { ...data, category: data.category as DocumentCategory, status: 'uploading' },
+      data: { ...data, status: 'uploading' },
     });
   }
 

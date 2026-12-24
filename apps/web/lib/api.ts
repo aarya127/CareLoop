@@ -7,7 +7,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const res = await fetch(`${PUBLIC_API_URL}${path}`, {
     ...rest,
     headers: {
-      'Content-Type': 'application/json',
+      // The API rejects a JSON content type with no body (e.g. DELETE).
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...rest.headers,
     },
     credentials: 'include',
@@ -19,6 +20,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     throw new Error(error.message ?? `Request failed: ${res.status}`);
   }
 
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 

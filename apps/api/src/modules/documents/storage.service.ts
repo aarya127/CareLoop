@@ -30,6 +30,10 @@ export class StorageService implements OnModuleInit {
           }
         : {}),
       forcePathStyle: storageConfig.forcePathStyle,
+      // By default the SDK adds a checksum of an empty body to presigned PUT URLs.
+      // A store that enforces it would reject the real file. confirmUpload already
+      // verifies the file's SHA-256.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
     });
   }
 

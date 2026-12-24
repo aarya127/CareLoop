@@ -113,6 +113,9 @@ services:
     environment:
       MINIO_ROOT_USER: careloop
       MINIO_ROOT_PASSWORD: careloop_dev_secret
+      # Local dev only. Uploads request AES256 encryption, which MinIO refuses
+      # without a key.
+      MINIO_KMS_SECRET_KEY: careloop-dev:Y2FyZWxvb3AtbG9jYWwtZGV2LW9ubHktbm90LXNlY3I=
     command: server /data --console-address ":9001"
     volumes:
       - minio_data:/data
