@@ -1,15 +1,18 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { PatientAlerts, usePatientAlerts } from '@/components/portal/patient-alerts';
 import { usePatientAuth } from '@/lib/patient-auth/patient-auth-context';
 
-// Placeholder — real patient-facing data views (appointments, documents,
-// billing) are out of scope for v1. This page exists so the login/invite
-// flows have somewhere to land and to prove the session round-trip works.
+// Alerts is the only real data view so far; appointments, documents and billing
+// are still to come.
 export default function PatientPortalDashboardPage() {
   const { patient, isAuthenticated, isLoading, logout } = usePatientAuth();
   const router = useRouter();
+  const [tab, setTab] = useState<'overview' | 'alerts'>('overview');
+  const alerts = usePatientAlerts(isAuthenticated);
+  const alertCount = alerts.status === 'ready' ? alerts.items.length : 0;
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -31,10 +34,40 @@ export default function PatientPortalDashboardPage() {
         <h1 className="text-2xl font-semibold text-slate-900">
           Welcome, {patient.firstName || patient.email}
         </h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Your patient portal account is set up. Appointment, document, and billing views are coming
-          soon.
-        </p>
+        <div role="tablist" className="mt-6 flex gap-6 border-b border-slate-200">
+          {(['overview', 'alerts'] as const).map((name) => (
+            <button
+              key={name}
+              role="tab"
+              id={`tab-${name}`}
+              aria-selected={tab === name}
+              aria-controls="portal-panel"
+              onClick={() => setTab(name)}
+              className={`-mb-px border-b-2 pb-3 text-sm font-medium transition ${
+                tab === name
+                  ? 'border-slate-900 text-slate-900'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              {name === 'overview' ? 'Overview' : 'Alerts'}
+              {name === 'alerts' && alertCount > 0 && (
+                <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">
+                  {alertCount}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" id="portal-panel" aria-labelledby={`tab-${tab}`} className="mt-6">
+          {tab === 'alerts' ? (
+            <PatientAlerts alerts={alerts} />
+          ) : (
+            <p className="text-sm text-slate-600">
+              Your patient portal account is set up. Appointment, document, and billing views are
+              coming soon.
+            </p>
+          )}
+        </div>
         <button
           onClick={() => {
             logout();

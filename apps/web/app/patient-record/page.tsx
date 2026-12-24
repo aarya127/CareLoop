@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import ChartHeader from '@/components/emr/chart-header';
 import InviteToPortalButton from '@/components/emr/invite-to-portal-button';
+import OverdueTasks from '@/components/emr/overdue-tasks';
 import EncountersPanel from '@/components/emr/encounters-panel';
 import TimelinePanel from '@/components/emr/timeline-panel';
 import TreatmentPlansPanel from '@/components/emr/treatment-plans-panel';
@@ -551,6 +552,7 @@ function PatientRecordContent() {
             <div className="mt-3 flex justify-end">
               <InviteToPortalButton patientId={profile.patient_id} />
             </div>
+            <OverdueTasks patientId={profile.patient_id} />
           </div>
 
           {/* Tab Navigation */}

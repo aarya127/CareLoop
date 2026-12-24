@@ -1,7 +1,7 @@
 import { PUBLIC_API_URL as BASE } from '../config/api-client';
 
 export type ReminderChannel = 'sms' | 'email' | 'push';
-export type ReminderStatus = 'pending' | 'sent' | 'failed' | 'cancelled';
+export type ReminderStatus = 'pending' | 'sent' | 'failed' | 'cancelled' | 'completed';
 
 export interface Reminder {
   id: string;
@@ -19,6 +19,24 @@ export interface Reminder {
   createdAt: string;
   updatedAt: string;
 }
+
+/** A task more than 90 days overdue, as shown to both patients and staff. */
+export interface OverdueTask {
+  id: string;
+  type: string;
+  dueAt: string;
+}
+
+const OVERDUE_TASK_TITLES: Record<string, string> = {
+  recall: 'Book your check-up',
+  payment_due: 'Outstanding payment',
+};
+
+export const overdueTaskTitle = (type: string): string =>
+  OVERDUE_TASK_TITLES[type] ?? 'Message from your practice';
+
+export const formatDueDate = (dueAt: string): string =>
+  new Date(dueAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
 export interface ScheduleReminderInput {
   practiceId: string;
@@ -38,6 +56,7 @@ export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
   sent: 'Sent',
   failed: 'Failed',
   cancelled: 'Cancelled',
+  completed: 'Completed',
 };
 
 export const REMINDER_STATUS_COLORS: Record<ReminderStatus, string> = {
@@ -45,12 +64,14 @@ export const REMINDER_STATUS_COLORS: Record<ReminderStatus, string> = {
   sent: 'bg-green-100 text-green-700',
   failed: 'bg-red-100 text-red-600',
   cancelled: 'bg-gray-100 text-gray-500',
+  completed: 'bg-green-100 text-green-700',
 };
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    // The API rejects a JSON content type with no body (send, complete, cancel).
+    headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
     credentials: 'include',
   });
   if (!res.ok) {
@@ -64,6 +85,9 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 export const remindersApi = {
   forAppointment: (appointmentId: string) =>
     apiFetch<Reminder[]>(`/reminders/appointment/${appointmentId}`),
+
+  overdueForPatient: (patientId: string) =>
+    apiFetch<OverdueTask[]>(`/reminders/patient/${encodeURIComponent(patientId)}/overdue`),
 
   history: (params: {
     practiceId: string;
@@ -87,6 +111,8 @@ export const remindersApi = {
     }),
 
   sendNow: (id: string) => apiFetch<Reminder>(`/reminders/${id}/send`, { method: 'POST' }),
+
+  complete: (id: string) => apiFetch<Reminder>(`/reminders/${id}/complete`, { method: 'PATCH' }),
 
   cancel: (id: string) => apiFetch<Reminder>(`/reminders/${id}/cancel`, { method: 'PATCH' }),
 };

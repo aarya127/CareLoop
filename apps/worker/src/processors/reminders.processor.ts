@@ -1,6 +1,11 @@
 import type { Job } from 'bullmq';
 import Twilio from 'twilio';
 import nodemailer from 'nodemailer';
+import {
+  APPOINTMENT_REMINDER_TYPE,
+  REMINDER_LATE_AFTER_MS,
+  reminderAlertCutoff,
+} from '@careloop/shared';
 import type { AppointmentReminderJobData } from '@careloop/shared';
 import { prisma } from '@careloop/db';
 import type { Prisma } from '@careloop/db';
@@ -59,6 +64,20 @@ async function sendEmail(to: string, subject: string, html: string): Promise<str
   return info.messageId as string;
 }
 
+// ── Overdue wording ──────────────────────────────────────────────────────────
+
+function overdueNotice(dueAt: Date, timeZone: string): string {
+  const format = (tz?: string) =>
+    new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: tz }).format(dueAt);
+  let due: string;
+  try {
+    due = format(timeZone);
+  } catch {
+    due = format('UTC'); // an invalid practice timezone must not block the send
+  }
+  return `Overdue: this was due on ${due} and is not complete.`;
+}
+
 // ── Processor ────────────────────────────────────────────────────────────────
 
 /**
@@ -76,11 +95,40 @@ export async function remindersProcessor(job: Job<AppointmentReminderJobData>): 
 
   const reminder = await prisma.reminder.findFirst({
     where: { id: reminderId, practiceId },
-    select: { status: true, channel: true, metadata: true },
+    select: {
+      status: true,
+      type: true,
+      channel: true,
+      metadata: true,
+      scheduledAt: true,
+      practice: { select: { timeZone: true } },
+      appointment: { select: { status: true, start: true } },
+    },
   });
   if (!reminder) throw new Error(`Reminder ${reminderId} not found for practice`);
-  if (reminder.status === 'sent' || reminder.status === 'cancelled') {
+  if (['sent', 'cancelled', 'completed'].includes(reminder.status)) {
     job.log(`[reminder:${reminderId}] already ${reminder.status}; skipping`);
+    return;
+  }
+
+  const isLate = Date.now() - reminder.scheduledAt.getTime() > REMINDER_LATE_AFTER_MS;
+  const isAppointmentReminder = reminder.type === APPOINTMENT_REMINDER_TYPE;
+  // Without a linked appointment the visit time is unknown, so a late one is dropped.
+  const visitHasPassed =
+    isAppointmentReminder &&
+    (reminder.appointment ? reminder.appointment.start.getTime() < Date.now() : isLate);
+
+  if (reminder.appointment?.status === 'cancelled' || visitHasPassed) {
+    const reason = visitHasPassed ? 'Appointment has already passed' : 'Appointment was cancelled';
+    await prisma.reminder.updateMany({
+      where: { id: reminderId, practiceId, status: { in: ['pending', 'failed'] } },
+      data: { status: 'cancelled', failReason: reason },
+    });
+    job.log(`[reminder:${reminderId}] ${reason}; not sending`);
+    return;
+  }
+  if (reminder.scheduledAt < reminderAlertCutoff()) {
+    job.log(`[reminder:${reminderId}] more than 90 days overdue; shown as a portal alert instead`);
     return;
   }
 
@@ -99,6 +147,11 @@ export async function remindersProcessor(job: Job<AppointmentReminderJobData>): 
   const to = typeof metadata.to === 'string' ? metadata.to : '';
   const content = typeof metadata.body === 'string' ? metadata.body : '';
   const subject = typeof metadata.subject === 'string' ? metadata.subject : undefined;
+  // An upcoming visit is not overdue, even if its reminder is going out late.
+  const notice =
+    isLate && !isAppointmentReminder
+      ? overdueNotice(reminder.scheduledAt, reminder.practice.timeZone)
+      : '';
   const effectiveChannel = reminder.channel;
   if (!to) {
     await prisma.reminder.updateMany({
@@ -122,11 +175,12 @@ export async function remindersProcessor(job: Job<AppointmentReminderJobData>): 
     if (effectiveChannel === 'email') {
       messageId = await sendEmail(
         to,
-        subject ?? 'Your appointment reminder',
-        content || '<p>You have an upcoming appointment.</p>',
+        `${notice ? 'Overdue: ' : ''}${subject ?? 'Your appointment reminder'}`,
+        `${notice ? `<p><strong>${notice}</strong></p>` : ''}${content || '<p>You have an upcoming appointment.</p>'}`,
       );
     } else {
-      messageId = await sendSms(to, content || 'You have an upcoming appointment.');
+      const text = content || 'You have an upcoming appointment.';
+      messageId = await sendSms(to, notice ? `${notice} ${text}` : text);
     }
 
     await prisma.reminder.updateMany({

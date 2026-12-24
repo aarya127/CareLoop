@@ -27,5 +27,34 @@ export const QUEUE_NAMES = {
   SCHEDULER: 'scheduler',
 } as const;
 
+/**
+ * BullMQ job ID for sending one reminder. Every producer must use this so the
+ * same reminder is only ever queued once. BullMQ rejects custom IDs like
+ * `reminder:<id>`, so the separator must not be a colon.
+ */
+export const reminderJobId = (reminderId: string): string => `reminder-${reminderId}`;
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** A reminder sent more than this long after it was due is worded as overdue. */
+export const REMINDER_LATE_AFTER_MS = 24 * HOUR_MS;
+
+/**
+ * Past this, a reminder is no longer sent. Whether or not it was ever delivered,
+ * it is shown as an overdue task in the patient portal's Alerts tab until staff
+ * complete or cancel it.
+ */
+export const REMINDER_ALERT_AFTER_MS = 90 * 24 * HOUR_MS;
+
+/**
+ * Appointment reminders are never "overdue tasks": once the visit has passed there
+ * is nothing left to do, so they are neither sent late nor shown as alerts.
+ */
+export const APPOINTMENT_REMINDER_TYPE = 'appointment_reminder';
+
+/** Reminders due before this moment belong in the Alerts tab, not in a message. */
+export const reminderAlertCutoff = (now: Date = new Date()): Date =>
+  new Date(now.getTime() - REMINDER_ALERT_AFTER_MS);
+
 // Dead-letter queue — jobs moved here after all retries exhausted
 export const DLQ_QUEUE_NAME = 'dead-letter' as const;

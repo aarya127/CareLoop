@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { reminderJobId } from '@careloop/shared';
 import { prisma } from '../../config/database';
 import { enqueueAppointmentReminder } from '../../jobs/producers';
 import { TwilioService } from './twilio.service';
@@ -138,7 +139,7 @@ export class MessagingService {
         reminderType: dto.channel, // backward compat
         content: dto.body,
       },
-      { delay: delayMs, jobId: `reminder:${reminder.id}` },
+      { delay: delayMs, jobId: reminderJobId(reminder.id) },
     );
 
     this.logger.log(`Reminder ${reminder.id} scheduled for ${dto.scheduledAt} via ${dto.channel}`);

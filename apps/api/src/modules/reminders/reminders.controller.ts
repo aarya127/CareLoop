@@ -17,6 +17,12 @@ export class RemindersController {
     return this.remindersService.findByPatientId(req.user.practiceId, patientId);
   }
 
+  /** Overdue tasks staff can mark complete; same list the patient sees in the portal. */
+  @Get('patient/:patientId/overdue')
+  findOverdue(@Param('patientId') patientId: string, @Req() req: any) {
+    return this.remindersService.findOverdueAlerts(req.user.practiceId, patientId);
+  }
+
   @Get('appointment/:appointmentId')
   findByAppointment(@Param('appointmentId') appointmentId: string, @Req() req: any) {
     return this.remindersService.findByAppointmentId(req.user.practiceId, appointmentId);
@@ -42,6 +48,11 @@ export class RemindersController {
   @Patch(':id/sent')
   markSent(@Param('id') id: string, @Req() req: any) {
     return this.remindersService.markSent(req.user.practiceId, id);
+  }
+
+  @Patch(':id/complete')
+  complete(@Param('id') id: string, @Req() req: any) {
+    return this.remindersService.complete(req.user.practiceId, id);
   }
 
   @Patch(':id/cancel')

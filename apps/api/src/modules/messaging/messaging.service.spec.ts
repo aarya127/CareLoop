@@ -99,7 +99,7 @@ describe('MessagingService delivery isolation', () => {
     );
     expect(mocks.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ reminderId: 'reminder-A' }),
-      expect.objectContaining({ jobId: 'reminder:reminder-A' }),
+      expect.objectContaining({ jobId: 'reminder-reminder-A' }),
     );
   });
 });

@@ -15,6 +15,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { PatientAuthService } from './patient-auth.service';
 import { PatientAuthGuard } from './patient-auth.guard';
+import { RemindersService } from '../reminders/reminders.service';
 import {
   AcceptPatientInvitationDto,
   CreatePatientInvitationDto,
@@ -38,7 +39,10 @@ export class PatientAuthController {
   // Explicit @Inject token: the tsx/esbuild dev runtime does not emit
   // design:paramtypes metadata, so plain constructor injection resolves to
   // undefined here. Matches the pattern used in AuthController/SessionAuthGuard.
-  constructor(@Inject(PatientAuthService) private readonly patientAuth: PatientAuthService) {}
+  constructor(
+    @Inject(PatientAuthService) private readonly patientAuth: PatientAuthService,
+    @Inject(RemindersService) private readonly reminders: RemindersService,
+  ) {}
 
   /** Staff (front-office+) invites an existing patient in their practice to the portal. */
   @Post('invitations')
@@ -144,5 +148,13 @@ export class PatientAuthController {
     const data = await this.patientAuth.getSession(token);
     if (!data) throw new UnauthorizedException('No active session');
     return data.patient;
+  }
+
+  /** The signed-in patient's own overdue tasks. Identity comes only from the session. */
+  @Public()
+  @UseGuards(PatientAuthGuard)
+  @Get('alerts')
+  alerts(@Req() req: { patient: { practiceId: string; patientId: string } }) {
+    return this.reminders.findOverdueAlerts(req.patient.practiceId, req.patient.patientId);
   }
 }

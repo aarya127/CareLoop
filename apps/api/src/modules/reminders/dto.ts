@@ -14,7 +14,10 @@ import {
 export class ReminderHistoryQueryDto {
   @IsOptional() @IsString() @MaxLength(100) patientId?: string;
   @IsOptional() @IsIn(['sms', 'email']) channel?: string;
-  @IsOptional() @IsIn(['pending', 'sent', 'failed', 'cancelled']) status?: string;
+  @IsOptional()
+  @IsIn(['pending', 'sent', 'failed', 'cancelled', 'completed'])
+  status?: string;
+
   @IsOptional() @IsDateString() from?: string;
   @IsOptional() @IsDateString() to?: string;
 

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { APPOINTMENT_REMINDER_TYPE, reminderAlertCutoff, reminderJobId } from '@careloop/shared';
 import { prisma } from '../../config/database';
 import { enqueueAppointmentReminder } from '../../jobs/producers';
 import { MessagingService } from '../messaging/messaging.service';
@@ -40,6 +41,28 @@ export class RemindersService {
       },
       orderBy: { scheduledAt: 'asc' },
     });
+  }
+
+  /**
+   * Overdue tasks for the patient portal's Alerts tab and the staff patient record:
+   * more than 90 days past due and not completed or cancelled, whether or not the
+   * message was delivered. Appointment reminders are excluded. Returns only what a
+   * patient may see — never `metadata`, which holds destinations and bodies.
+   */
+  async findOverdueAlerts(practiceId: string, patientId: string) {
+    const reminders = await prisma.reminder.findMany({
+      where: {
+        practiceId,
+        patientId,
+        type: { not: APPOINTMENT_REMINDER_TYPE },
+        status: { notIn: ['completed', 'cancelled'] },
+        scheduledAt: { lt: reminderAlertCutoff() },
+        OR: [{ appointmentId: null }, { appointment: { status: { not: 'cancelled' } } }],
+      },
+      select: { id: true, type: true, scheduledAt: true },
+      orderBy: { scheduledAt: 'asc' },
+    });
+    return reminders.map(({ id, type, scheduledAt }) => ({ id, type, dueAt: scheduledAt }));
   }
 
   /** History / delivery-status endpoint. practiceId is always the caller's. */
@@ -133,7 +156,7 @@ export class RemindersService {
         reminderType: dto.channel,
         content: (meta.body as string) ?? '',
       },
-      { delay: delayMs, jobId: `reminder:${reminder.id}` },
+      { delay: delayMs, jobId: reminderJobId(reminder.id) },
     );
 
     return reminder;
@@ -145,7 +168,8 @@ export class RemindersService {
    */
   async sendNow(practiceId: string, id: string) {
     const reminder = await this.getOwnedReminder(practiceId, id);
-    if (reminder.status === 'sent') return reminder; // already sent — idempotent
+    // Already sent or no longer needed — idempotent.
+    if (reminder.status === 'sent' || reminder.status === 'completed') return reminder;
 
     const meta = (reminder.metadata ?? {}) as Record<string, unknown>;
     const to = (meta.to as string | undefined) ?? '';
@@ -179,6 +203,15 @@ export class RemindersService {
     return prisma.reminder.update({
       where: { id },
       data: { status: 'sent', sentAt: new Date() },
+    });
+  }
+
+  /** The patient has done what the reminder asked: stops sends and clears the alert. */
+  async complete(practiceId: string, id: string) {
+    await this.getOwnedReminder(practiceId, id);
+    return prisma.reminder.update({
+      where: { id },
+      data: { status: 'completed' },
     });
   }
 

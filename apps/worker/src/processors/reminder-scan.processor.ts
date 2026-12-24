@@ -2,7 +2,7 @@ import type { Job } from 'bullmq';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { prisma } from '@careloop/db';
-import { QUEUE_NAMES } from '@careloop/shared';
+import { QUEUE_NAMES, reminderAlertCutoff, reminderJobId } from '@careloop/shared';
 import type { ReminderScanJobData, AppointmentReminderJobData } from '@careloop/shared';
 
 const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -23,11 +23,14 @@ function getRemindersQueue(): Queue<AppointmentReminderJobData> {
  * Scans the Reminder table for rows that are due (scheduledAt <= scanUpTo)
  * and still pending, then enqueues a send job for each on the REMINDERS queue.
  *
+ * Reminders more than 90 days overdue are left alone: they are shown in the
+ * patient portal's Alerts tab instead of being sent.
+ *
  * A 5-minute look-ahead window means reminders are always enqueued slightly
  * before they're due, giving the send worker time to deliver on time.
  *
- * Idempotency: BullMQ job IDs are set to `reminder:<reminderId>` so a second
- * scan within the same window is a no-op (duplicate job is silently ignored).
+ * Idempotency: BullMQ job IDs come from `reminderJobId` so a second scan within the
+ * same window is a no-op (duplicate job is silently ignored).
  */
 export async function reminderScanProcessor(job: Job<ReminderScanJobData>): Promise<void> {
   const scanUpTo = job.data.scanUpTo
@@ -43,7 +46,8 @@ export async function reminderScanProcessor(job: Job<ReminderScanJobData>): Prom
   const pending = await prisma.reminder.findMany({
     where: {
       status: 'pending',
-      scheduledAt: { lte: scanUpTo },
+      // Older reminders are portal alerts, not messages.
+      scheduledAt: { gte: reminderAlertCutoff(), lte: scanUpTo },
     },
     select: {
       id: true,
@@ -91,7 +95,7 @@ export async function reminderScanProcessor(job: Job<ReminderScanJobData>): Prom
       };
 
       return queue.add('send-reminder', data, {
-        jobId: `reminder:${reminder.id}`, // idempotent — duplicate is silently ignored
+        jobId: reminderJobId(reminder.id), // idempotent — duplicate is silently ignored
         attempts: 5,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: { count: 500 },
@@ -101,7 +105,14 @@ export async function reminderScanProcessor(job: Job<ReminderScanJobData>): Prom
   );
 
   const enqueued = results.filter((r) => r.status === 'fulfilled').length;
-  const skipped = results.filter((r) => r.status === 'rejected').length;
+  // Duplicates resolve normally, so a rejection is always a real failure.
+  const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 
-  job.log(`[reminder-scan] enqueued=${enqueued} skipped/duplicate=${skipped}`);
+  job.log(`[reminder-scan] enqueued=${enqueued} failed=${failures.length}`);
+  if (failures.length > 0) {
+    console.error(
+      `[reminder-scan] failed to enqueue ${failures.length} of ${pending.length} reminders:`,
+      failures[0].reason,
+    );
+  }
 }
