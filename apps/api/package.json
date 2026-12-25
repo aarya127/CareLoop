@@ -16,6 +16,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1045.0",
     "@careloop/db": "workspace:*",
     "@careloop/shared": "workspace:*",
+    "@careloop/worker": "workspace:*",
     "@fastify/cookie": "^11.0.2",
     "@nestjs/common": "^11.1.27",
     "@nestjs/core": "^11.1.27",

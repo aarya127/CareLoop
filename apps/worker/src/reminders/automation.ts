@@ -15,6 +15,10 @@ export interface AutomationConfig {
   practiceId: string;
   /** Shown to patients as the number to call. */
   clinicPhone: string;
+  /** Texts cost money: without a Twilio account, everything goes by email. */
+  canText: boolean;
+  /** Also invite back patients who were never asked if they want reminders. */
+  inviteUnanswered: boolean;
   testSmsTo: string;
   testEmailTo: string;
 }
@@ -26,6 +30,8 @@ export function automationConfig(env: NodeJS.ProcessEnv = process.env): Automati
     mode: value === 'live' || value === 'test' ? value : 'off',
     practiceId: (env.REMINDERS_PRACTICE_ID ?? '').trim(),
     clinicPhone: (env.CLINIC_PHONE ?? '').trim(),
+    canText: Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_PHONE_NUMBER),
+    inviteUnanswered: (env.REMINDERS_INVITE_UNANSWERED ?? '').trim().toLowerCase() === 'true',
     testSmsTo: (env.REMINDERS_TEST_SMS_TO ?? '').trim(),
     testEmailTo: (env.REMINDERS_TEST_EMAIL_TO ?? '').trim(),
   };

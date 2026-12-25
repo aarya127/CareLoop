@@ -372,9 +372,32 @@ export default function PatientOverview({
             <div>
               <p className="text-sm text-gray-500">Appointment Reminders</p>
               <div className="flex items-center space-x-2 mt-1">
-                <span className="px-3 py-1 bg-[#87CEEB]/10 text-[#87CEEB] rounded-full text-sm font-medium capitalize">
-                  {profile.preferences?.appointment_reminder_method || 'Not specified'}
-                </span>
+                {isEditing ? (
+                  <select
+                    aria-label="Appointment reminders"
+                    value={editedProfile.preferences?.appointment_reminder_method ?? 'email'}
+                    onChange={(e) =>
+                      setEditedProfile({
+                        ...editedProfile,
+                        preferences: {
+                          ...editedProfile.preferences,
+                          appointment_reminder_method: e.target
+                            .value as PatientProfile['preferences']['appointment_reminder_method'],
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900"
+                  >
+                    <option value="email">Email</option>
+                    <option value="sms">Text</option>
+                    <option value="both">Email or text</option>
+                    <option value="none">None: asked us to stop</option>
+                  </select>
+                ) : (
+                  <span className="px-3 py-1 bg-[#87CEEB]/10 text-[#87CEEB] rounded-full text-sm font-medium capitalize">
+                    {profile.preferences?.appointment_reminder_method || 'Not specified'}
+                  </span>
+                )}
               </div>
             </div>
 

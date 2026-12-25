@@ -4,6 +4,18 @@ import { prisma } from '../../config/database';
 import type { IntakeDraftData } from './dto';
 import { encryptSensitiveField } from '../../common/security/field-encryption';
 import { toE164 } from '../../common/utils/phone';
+import { INTAKE_FORM } from './intake-form';
+import { openIntakeData, sealIntakeData } from './intake-data';
+
+const openDraft = <T extends { data: unknown }>(draft: T | null) =>
+  draft && { ...draft, data: openIntakeData(draft.data) };
+
+/** The filled-in rows of a list, or none when the patient answered "no" above it. */
+const listed = <K extends string, T extends Record<K, string>>(
+  answer: string | undefined,
+  rows: T[] | undefined,
+  key: K,
+): T[] => (answer === 'yes' ? (rows ?? []).filter((row) => row[key].trim()) : []);
 
 @Injectable()
 export class IntakeRepository {
@@ -16,20 +28,24 @@ export class IntakeRepository {
   }
 
   async findDraftByCapability(id: string, tokenHash: string): Promise<any> {
-    return this.prisma.intakeDraft.findFirst({
-      where: { id, tokenHash, expiresAt: { gt: new Date() } },
-    });
+    return openDraft(
+      await this.prisma.intakeDraft.findFirst({
+        where: { id, tokenHash, expiresAt: { gt: new Date() } },
+      }),
+    );
   }
 
   async findDraftByPractice(id: string, practiceId: string): Promise<any> {
-    return this.prisma.intakeDraft.findFirst({ where: { id, practiceId } });
+    return openDraft(await this.prisma.intakeDraft.findFirst({ where: { id, practiceId } }));
   }
 
   async updateDraft(id: string, data: IntakeDraftData): Promise<any> {
-    return this.prisma.intakeDraft.update({
-      where: { id },
-      data: { data: data as object },
-    });
+    return openDraft(
+      await this.prisma.intakeDraft.update({
+        where: { id },
+        data: { data: sealIntakeData(data) },
+      }),
+    );
   }
 
   async submitDraft(
@@ -84,6 +100,7 @@ export class IntakeRepository {
             lastName,
             dateOfBirth,
             phoneE164: phone,
+            gender: demographics.gender || null,
             email: demographics.email?.trim() || null,
             addressStreet: address?.street?.trim() || null,
             addressCity: address?.city?.trim() || null,
@@ -114,13 +131,53 @@ export class IntakeRepository {
             })
           : null;
 
+      // Allergies and medicines have to be on the chart, where the dentist looks for them.
+      if (!alreadyOnFile) {
+        const onChart = { practiceId, patientId: patient.id };
+        const allergies = listed(data.health?.hasAllergies, data.health?.allergies, 'allergen');
+        if (allergies.length) {
+          await tx.allergy.createMany({
+            data: allergies.map((a) => ({
+              ...onChart,
+              allergen: a.allergen.trim(),
+              severity: a.emergency ? 'life_threatening' : 'moderate',
+              reaction: a.reaction?.trim() || 'Not described on the sign-up form',
+            })),
+          });
+        }
+        const medications = listed(data.health?.takesMedications, data.health?.medications, 'name');
+        if (medications.length) {
+          await tx.medication.createMany({
+            data: medications.map((m) => ({
+              ...onChart,
+              name: m.name.trim(),
+              dosage: m.dose?.trim() || null,
+              notes: m.reason?.trim() || null,
+            })),
+          });
+        }
+        if (data.health?.conditions?.length) {
+          await tx.condition.createMany({
+            data: data.health.conditions.map((name) => ({
+              ...onChart,
+              name,
+              notes: 'Reported by the patient on the sign-up form (now or in the past)',
+            })),
+          });
+        }
+      }
+
       const submission = await tx.intakeSubmission.create({
         data: {
           practiceId,
           patientId: patient.id,
           formType: 'new_patient',
           status: 'pending',
-          data: data as object,
+          data: sealIntakeData({
+            ...data,
+            form: INTAKE_FORM,
+            signedAt: new Date().toISOString(),
+          }),
         },
       });
 
@@ -128,6 +185,7 @@ export class IntakeRepository {
         where: { id },
         data: {
           status: 'submitted',
+          data: {}, // the submission holds the answers; no second copy is kept
           patientId: patient.id,
           idempotencyKey,
           submittedAt: new Date(),

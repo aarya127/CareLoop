@@ -56,6 +56,11 @@ async function sendEmail(to: string, subject: string, html: string): Promise<str
     host: process.env.SMTP_HOST ?? 'localhost',
     port: parseInt(process.env.SMTP_PORT ?? '1025', 10),
     secure: process.env.SMTP_PORT === '465',
+    // With a real mail account, never send patient details or the password unencrypted.
+    requireTLS: Boolean(process.env.SMTP_USER),
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
     auth: process.env.SMTP_USER
       ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
       : undefined,
@@ -134,7 +139,7 @@ export async function remindersProcessor(job: Job<AppointmentReminderJobData>): 
     ? 'Appointment has already passed'
     : reminder.appointment?.status === 'cancelled'
       ? 'Appointment was cancelled'
-      : await outdatedReason(reminderId, reminder, practiceId, reminder.patientId);
+      : await outdatedReason(reminderId, reminder, practiceId, reminder.patientId, config);
   if (cancelReason) {
     await prisma.reminder.updateMany({
       where: { id: reminderId, practiceId, status: { in: ['pending', 'failed'] } },

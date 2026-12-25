@@ -10,6 +10,8 @@ import { IdempotencyService } from '../../common/services/idempotency.service';
 import type { CreateDraftDto, UpdateDraftDto, IntakeDraftData, DemographicsData } from './dto';
 import { hashDraftToken, IntakeTokenService } from './intake-token.service';
 import { toE164 } from '../../common/utils/phone';
+import { INTAKE_FORM } from './intake-form';
+import { firstMissingAnswer } from './intake-answers';
 
 @Injectable()
 export class IntakeService {
@@ -79,6 +81,11 @@ export class IntakeService {
       ...(dto.demographics !== undefined ? { demographics: dto.demographics } : {}),
       ...(dto.emergencyContact !== undefined ? { emergencyContact: dto.emergencyContact } : {}),
       ...(dto.insurance !== undefined ? { insurance: dto.insurance } : {}),
+      ...(dto.secondInsurance !== undefined ? { secondInsurance: dto.secondInsurance } : {}),
+      ...(dto.health !== undefined ? { health: dto.health } : {}),
+      ...(dto.dental !== undefined ? { dental: dto.dental } : {}),
+      ...(dto.payment !== undefined ? { payment: dto.payment } : {}),
+      ...(dto.consent !== undefined ? { consent: dto.consent } : {}),
       ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
     };
 
@@ -181,7 +188,7 @@ export class IntakeService {
 
   private presentDraft(draft: any): any {
     const { tokenHash: _tokenHash, ...safeDraft } = draft;
-    return safeDraft;
+    return { ...safeDraft, form: INTAKE_FORM };
   }
 
   // ── Validation ─────────────────────────────────────────────────────────────
@@ -201,15 +208,18 @@ export class IntakeService {
       );
     }
 
-    const ins = data.insurance;
-    if (ins && (ins.payerName || ins.memberId)) {
+    for (const ins of [data.insurance, data.secondInsurance]) {
+      if (!ins?.payerName && !ins?.memberId) continue;
       if (!ins.payerName?.trim()) {
-        throw new BadRequestException('Insurance payer name is required');
+        throw new BadRequestException('Insurance company name is required');
       }
       if (!ins.memberId?.trim()) {
-        throw new BadRequestException('Insurance member ID is required');
+        throw new BadRequestException('Insurance member or certificate number is required');
       }
     }
+
+    const missing = firstMissingAnswer(data);
+    if (missing) throw new BadRequestException(missing);
   }
 
   private parseDateOfBirth(value: string): Date {

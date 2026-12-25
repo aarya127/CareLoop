@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Check, Copy, Link2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/auth-context';
 import { MANAGEMENT_ROLES } from '@/lib/auth/types';
@@ -130,12 +131,20 @@ export function NewPatientSignUps({
                     {new Date(submittedAt).toLocaleDateString()}
                   </p>
                 </div>
-                <button
-                  onClick={() => onBook(listed)}
-                  className="shrink-0 rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white hover:bg-indigo-700"
-                >
-                  Book
-                </button>
+                <div className="flex shrink-0 items-center gap-3">
+                  <Link
+                    href={`/admin/patients/${patient.id}/sign-up-form`}
+                    className="text-sm text-indigo-700 hover:underline"
+                  >
+                    View form
+                  </Link>
+                  <button
+                    onClick={() => onBook(listed)}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white hover:bg-indigo-700"
+                  >
+                    Book
+                  </button>
+                </div>
               </li>
             );
           })}

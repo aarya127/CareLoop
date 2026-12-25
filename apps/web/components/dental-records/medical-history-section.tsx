@@ -35,6 +35,13 @@ import type {
   MedicalHistory,
 } from '@/lib/types/dental-record';
 
+/** Shows a saved YYYY-MM-DD day as that same day, wherever the clinic is. */
+const showDay = (day?: string) =>
+  day ? new Date(day).toLocaleDateString(undefined, { timeZone: 'UTC' }) : 'Not recorded';
+
+/** Today here, as YYYY-MM-DD. (toISOString would already give tomorrow in the evening.) */
+const today = () => new Date().toLocaleDateString('en-CA');
+
 interface MedicalHistorySectionProps {
   patientId: string;
   medicalHistory: MedicalHistory;
@@ -127,7 +134,7 @@ export default function MedicalHistorySection({
         allergen: String(item?.allergen ?? ''),
         reaction: String(item?.reaction ?? ''),
         severity: String(item?.severity ?? 'moderate'),
-        date_identified: String(item?.date_identified ?? new Date().toISOString().slice(0, 10)),
+        date_identified: String(item?.date_identified ?? today()),
         notes: String(item?.notes ?? ''),
       });
       return;
@@ -139,7 +146,7 @@ export default function MedicalHistorySection({
         dosage: String(item?.dosage ?? ''),
         frequency: String(item?.frequency ?? ''),
         purpose: String(item?.purpose ?? ''),
-        start_date: String(item?.start_date ?? new Date().toISOString().slice(0, 10)),
+        start_date: String(item?.start_date ?? today()),
         prescribing_doctor: String(item?.prescribing_doctor ?? ''),
       });
       return;
@@ -148,7 +155,7 @@ export default function MedicalHistorySection({
     if (type === 'condition') {
       setForm({
         condition: String(item?.condition ?? ''),
-        diagnosed_date: String(item?.diagnosed_date ?? new Date().toISOString().slice(0, 10)),
+        diagnosed_date: String(item?.diagnosed_date ?? today()),
         status: String(item?.status ?? 'active'),
         severity: String(item?.severity ?? 'mild'),
         treatment: String(item?.treatment ?? ''),
@@ -160,7 +167,7 @@ export default function MedicalHistorySection({
     if (type === 'surgery') {
       setForm({
         procedure: String(item?.procedure ?? ''),
-        date: String(item?.date ?? new Date().toISOString().slice(0, 10)),
+        date: String(item?.date ?? today()),
         hospital: String(item?.hospital ?? ''),
         surgeon: String(item?.surgeon ?? ''),
       });
@@ -374,7 +381,7 @@ export default function MedicalHistorySection({
           | 'moderate'
           | 'severe'
           | 'life_threatening',
-        date_identified: form.date_identified || new Date().toISOString().slice(0, 10),
+        date_identified: form.date_identified || today(),
         notes: form.notes?.trim() || undefined,
       };
 
@@ -397,7 +404,7 @@ export default function MedicalHistorySection({
         dosage: form.dosage || 'Not specified',
         frequency: form.frequency || 'Not specified',
         purpose: form.purpose || 'Not specified',
-        start_date: form.start_date || new Date().toISOString().slice(0, 10),
+        start_date: form.start_date || today(),
         prescribing_doctor: form.prescribing_doctor?.trim() || undefined,
       };
 
@@ -419,7 +426,7 @@ export default function MedicalHistorySection({
       const nextItem = {
         id: editingId ?? newId('condition'),
         condition: form.condition.trim(),
-        diagnosed_date: form.diagnosed_date || new Date().toISOString().slice(0, 10),
+        diagnosed_date: form.diagnosed_date || today(),
         status: (form.status || 'active') as 'active' | 'controlled' | 'resolved',
         severity: (form.severity || 'mild') as 'mild' | 'moderate' | 'severe',
         treatment: form.treatment?.trim() || undefined,
@@ -444,7 +451,7 @@ export default function MedicalHistorySection({
       const nextItem = {
         id: editingId ?? newId('surgery'),
         procedure: form.procedure.trim(),
-        date: form.date || new Date().toISOString().slice(0, 10),
+        date: form.date || today(),
         hospital: form.hospital?.trim() || undefined,
         surgeon: form.surgeon?.trim() || undefined,
       };
@@ -620,7 +627,7 @@ export default function MedicalHistorySection({
                       </p>
                     )}
                     <p className="text-xs opacity-75">
-                      Identified: {new Date(allergy.date_identified).toLocaleDateString()}
+                      Identified: {showDay(allergy.date_identified)}
                     </p>
                   </div>
                   <div className="flex items-center space-x-1">
@@ -727,7 +734,7 @@ export default function MedicalHistorySection({
                     </p>
                   )}
                   <p className="text-xs text-gray-500 mt-2">
-                    Started: {new Date(medication.start_date).toLocaleDateString()}
+                    Started: {showDay(medication.start_date)}
                   </p>
                 </div>
               </motion.div>
@@ -804,7 +811,7 @@ export default function MedicalHistorySection({
                       <p className="text-sm text-gray-600 mb-2">{condition.notes}</p>
                     )}
                     <p className="text-xs text-gray-500">
-                      Diagnosed: {new Date(condition.diagnosed_date).toLocaleDateString()}
+                      Diagnosed: {showDay(condition.diagnosed_date)}
                     </p>
                   </div>
                   <div className="flex items-center space-x-1">
@@ -878,8 +885,7 @@ export default function MedicalHistorySection({
                     <h4 className="font-bold text-gray-900 mb-2">{surgery.procedure}</h4>
                     <div className="grid grid-cols-2 gap-2 text-sm text-gray-700 mb-2">
                       <p>
-                        <span className="font-medium">Date:</span>{' '}
-                        {new Date(surgery.date).toLocaleDateString()}
+                        <span className="font-medium">Date:</span> {showDay(surgery.date)}
                       </p>
                       {surgery.hospital && (
                         <p>
@@ -988,7 +994,7 @@ export default function MedicalHistorySection({
                   )}
                   {lifestyle.smoking?.quit_date && (
                     <p className="text-sm text-green-700">
-                      Quit: {new Date(lifestyle.smoking?.quit_date).toLocaleDateString()}
+                      Quit: {showDay(lifestyle.smoking?.quit_date)}
                     </p>
                   )}
                 </>
@@ -1147,19 +1153,13 @@ export default function MedicalHistorySection({
               <div className="p-4 rounded-lg bg-sky-50 border border-sky-200">
                 <p className="text-sm font-medium text-gray-700 mb-1">Last Cleaning</p>
                 <p className="text-lg font-bold text-gray-900">
-                  {dental.last_cleaning_date
-                    ? new Date(dental.last_cleaning_date).toLocaleDateString()
-                    : 'Not recorded'}
+                  {showDay(dental.last_cleaning_date)}
                 </p>
               </div>
 
               <div className="p-4 rounded-lg bg-sky-50 border border-sky-200">
                 <p className="text-sm font-medium text-gray-700 mb-1">Last Exam</p>
-                <p className="text-lg font-bold text-gray-900">
-                  {dental.last_exam_date
-                    ? new Date(dental.last_exam_date).toLocaleDateString()
-                    : 'Not recorded'}
-                </p>
+                <p className="text-lg font-bold text-gray-900">{showDay(dental.last_exam_date)}</p>
               </div>
 
               <div className="p-4 rounded-lg bg-sky-50 border border-sky-200">
@@ -1221,7 +1221,7 @@ export default function MedicalHistorySection({
                           <div className="flex items-start justify-between mb-1">
                             <h5 className="font-semibold text-gray-900">{treatment.procedure}</h5>
                             <span className="text-sm text-gray-500 flex-shrink-0 ml-2">
-                              {new Date(treatment.date).toLocaleDateString()}
+                              {showDay(treatment.date)}
                             </span>
                           </div>
                           <p className="text-sm text-gray-600 mb-1">Dr. {treatment.dentist_name}</p>

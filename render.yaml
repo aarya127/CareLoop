@@ -30,6 +30,8 @@ services:
         generateValue: true
       - key: SESSION_TTL_SECONDS
         value: "86400"
+      - key: SESSION_IDLE_TTL_SECONDS   # the API does not start without it
+        value: "1800"
       - key: WEB_URL
         sync: false   # set to https://careloop-web.vercel.app (your Vercel URL)
       - key: APP_BASE_URL
@@ -47,47 +49,13 @@ services:
         sync: false                   # IAM user key: s3:PutObject/GetObject/DeleteObject on the bucket
       - key: STORAGE_SECRET_ACCESS_KEY
         sync: false
-    # NOTE: after deploy, apply the new EMR migration once:
-    #   DATABASE_URL=<render-db-url> pnpm --filter @careloop/db exec prisma migrate deploy
-    # (run from a machine/CI with the repo; the pruned runtime image has no prisma CLI)
-
-  # ── BullMQ Worker ────────────────────────────────────────────────────────────
-  - type: worker
-    name: careloop-worker
-    runtime: docker
-    dockerfilePath: ./apps/worker/Dockerfile
-    dockerContext: .
-    region: oregon
-    plan: starter   # paid: Render has no free plan for background workers
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false
-      # S3 access for document-cleanup (hard-delete removes objects from the bucket)
-      - key: STORAGE_BUCKET
-        value: "careloop-383418748732-ca-central-1-documents"
-      - key: STORAGE_REGION
-        value: "ca-central-1"
-      - key: STORAGE_ACCESS_KEY_ID
-        sync: false
-      - key: STORAGE_SECRET_ACCESS_KEY
-        sync: false
-      # ── Reminder delivery (remindersProcessor) ──
-      # Without these the SMS path throws "Twilio credentials not configured"
-      # and the email path falls back to localhost SMTP (undeliverable in prod).
-      - key: TWILIO_ACCOUNT_SID
-        sync: false
-      - key: TWILIO_AUTH_TOKEN
-        sync: false
-      - key: TWILIO_PHONE_NUMBER
-        sync: false
+      # ── Email (reminders, invitations, password resets) ──
+      # Free Render services can't use the usual mail ports 25, 465 and 587. Use a mail
+      # service that also accepts port 2525, such as Brevo.
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
-        sync: false
+        value: "2525"
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS
@@ -95,16 +63,30 @@ services:
       - key: SMTP_FROM
         sync: false
       # ── Automatic reminders and follow-ups ──
-      # off:  nothing automatic is created (reminders staff send by hand still go out)
-      # test: every message the worker sends goes to the REMINDERS_TEST_* addresses
+      # Run by .github/workflows/reminders.yml, which calls POST /reminders/run.
+      # off:  that call does nothing
+      # test: every message it sends goes to REMINDERS_TEST_EMAIL_TO
       # live: messages go to patients
       - key: REMINDERS_AUTOMATION
-        value: 'off'
-      - key: REMINDERS_PRACTICE_ID # id of the one clinic this runs for
+        value: "off"
+      - key: REMINDERS_PRACTICE_ID    # id of the one clinic this runs for
         sync: false
-      - key: CLINIC_PHONE # number patients are told to call
+      - key: CLINIC_PHONE             # number patients are told to call
         sync: false
-      - key: REMINDERS_TEST_SMS_TO # e.g. +14165550123
-        sync: false
+      # Patients who said no on the sign-up form never get automatic messages. Imported
+      # patients were never asked: they are reminded of visits they booked, and are invited
+      # back for a check-up only when this is true.
+      - key: REMINDERS_INVITE_UNANSWERED
+        value: "false"
       - key: REMINDERS_TEST_EMAIL_TO
         sync: false
+      - key: REMINDERS_CRON_SECRET    # copy the generated value to the GitHub secret
+        generateValue: true
+    # NOTE: after deploy, apply the new EMR migration once:
+    #   DATABASE_URL=<render-db-url> pnpm --filter @careloop/db exec prisma migrate deploy
+    # (run from a machine/CI with the repo; the pruned runtime image has no prisma CLI)
+
+  # ── BullMQ Worker (apps/worker) ──────────────────────────────────────────────
+  # Left out on purpose: Render has no free plan for background workers. Reminders run on
+  # the free schedule above instead. The worker's other jobs (nightly analytics, document
+  # cleanup, exports, webhook processing) do not run without it.

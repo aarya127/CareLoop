@@ -33,7 +33,8 @@ export function emrAllergyToUi(a: EmrAllergy): Allergy {
       ? a.severity
       : 'moderate') as Allergy['severity'],
     reaction: a.reaction ?? '',
-    date_identified: day(a.notedAt),
+    // A moment, not a day: show the day it was here.
+    date_identified: a.notedAt ? new Date(a.notedAt).toLocaleDateString('en-CA') : '',
   };
 }
 

@@ -13,6 +13,7 @@ export default function PatientPageLinks({ patientId }: { patientId: string }) {
     ...(user && FRONT_OFFICE_ROLES.includes(user.role) ? [['billing', 'Billing']] : []),
     ['insurance', 'Insurance'],
     ['documents', 'Documents'],
+    ['sign-up-form', 'Sign-up form'],
   ];
 
   return (

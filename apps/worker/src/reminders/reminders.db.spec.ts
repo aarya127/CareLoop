@@ -1,3 +1,4 @@
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sent = vi.hoisted(() => ({ sms: vi.fn(), email: vi.fn(), add: vi.fn() }));
@@ -10,6 +11,7 @@ vi.mock('bullmq', () => ({ Queue: vi.fn(() => ({ add: sent.add })) }));
 import { prisma } from '@careloop/db';
 import { reminderScanProcessor } from '../processors/reminder-scan.processor';
 import { remindersProcessor } from '../processors/reminders.processor';
+import { runReminders } from './run';
 import { monthsBefore, planReminders, RECALLS_PER_DAY } from './plan';
 
 const HOUR = 60 * 60 * 1000;
@@ -27,6 +29,8 @@ const config = (over = {}) => ({
   mode: 'live' as 'off' | 'test' | 'live',
   practiceId: P,
   clinicPhone: '+14165550111',
+  canText: true,
+  inviteUnanswered: true,
   testSmsTo: '+14165550199',
   testEmailTo: 'tester@example.test',
   ...over,
@@ -65,6 +69,27 @@ const visit = (patientId: string, start: Date, over: Record<string, unknown> = {
     },
   });
 const monthsAgo = (m: number) => new Date(monthsBefore(NOW, m).getTime() - DAY);
+
+/** The same format as the API's encryptSensitiveField. */
+function encrypt(text: string) {
+  const iv = randomBytes(12);
+  const key = createHash('sha256').update(process.env.ENCRYPTION_KEY!).digest();
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  return `v1:${Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64')}`;
+}
+const signedForm = (patientId: string, answers: object, daysAgo = 0) =>
+  prisma.intakeSubmission.create({
+    data: {
+      practiceId: P,
+      patientId,
+      formType: 'new_patient',
+      data: { enc: encrypt(JSON.stringify(answers)) },
+      submittedAt: new Date(Date.now() - daysAgo * DAY),
+    },
+  });
+const yes = { consent: { reminders: true } };
+const no = { consent: { privacy: true } };
 
 async function send(id: string) {
   await remindersProcessor({ data: { reminderId: id, practiceId: P }, log: vi.fn() } as any);
@@ -158,6 +183,94 @@ describe.skipIf(!localDb)('automatic reminders', () => {
     ]);
     const mail = (await rows()).find((r) => r.channel === 'email')!;
     expect((mail.metadata as any).body).toContain('Maple &amp; Sons');
+  });
+
+  it('uses only email when there is no texting account', async () => {
+    const start = new Date(NOW.getTime() + 20 * HOUR);
+    await visit(await patient('Both', { email: 'both@example.test' }), start);
+    await visit(await patient('PhoneOnly'), start);
+    await plan({ canText: false });
+    expect((await rows()).map((r) => [r.patientId, r.channel])).toEqual([[`${P}-Both`, 'email']]);
+  });
+
+  it('asks the sign-up form before sending visit reminders and invitations', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', 'spec-key');
+    for (const [kind, start] of [
+      ['Visit', new Date(NOW.getTime() + 20 * HOUR)],
+      ['Recall', monthsAgo(7)],
+    ] as const) {
+      const person = async (name: string) => {
+        const id = await patient(`${kind}-${name}`);
+        await visit(id, start);
+        return id;
+      };
+      await signedForm(await person('Yes'), yes);
+      await signedForm(await person('No'), no);
+      const changed = await person('ChangedToNo');
+      await signedForm(changed, yes, 9);
+      await signedForm(changed, no, 1);
+      await signedForm(await person('OldForm'), { demographics: {} });
+      await person('NeverAsked');
+      const unreadable = await signedForm(await person('Unreadable'), yes);
+      await prisma.intakeSubmission.update({
+        where: { id: unreadable.id },
+        data: { data: { enc: 'v1:AAAA' } },
+      });
+    }
+    const names = async () => (await rows()).map((r) => r.patientId.replace(`${P}-`, '')).sort();
+
+    await plan({ inviteUnanswered: false });
+    expect(await names()).toEqual(['Recall-Yes', 'Visit-NeverAsked', 'Visit-OldForm', 'Visit-Yes']);
+    await plan({ inviteUnanswered: true });
+    expect((await names()).filter((n) => n.startsWith('Recall'))).toEqual([
+      'Recall-NeverAsked',
+      'Recall-OldForm',
+      'Recall-Yes',
+    ]);
+  });
+
+  it('does not send once the patient has said no, even if already planned', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', 'spec-key');
+    vi.stubEnv('REMINDERS_AUTOMATION', 'live');
+    const start = new Date(NOW.getTime() + 20 * HOUR);
+    await visit(await patient('FormNo'), start);
+    await visit(await patient('StaffNo'), start);
+    await plan();
+    await signedForm(`${P}-FormNo`, no);
+    await prisma.patientRecordSection.create({
+      data: {
+        patientId: `${P}-StaffNo`,
+        section: 'profile',
+        payload: { preferences: { appointment_reminder_method: 'none' } },
+      },
+    });
+    for (const r of await rows()) expect((await send(r.id)).status).toBe('cancelled');
+    expect(sent.sms).not.toHaveBeenCalled();
+  });
+
+  it('one run plans and sends everything due, and a repeat sends nothing', async () => {
+    vi.stubEnv('REMINDERS_PRACTICE_ID', P);
+    vi.stubEnv('SMTP_HOST', 'localhost');
+    vi.stubEnv('TWILIO_ACCOUNT_SID', ''); // email only, as on the free setup
+    await visit(
+      await patient('Ana', { email: 'ana@example.test' }),
+      new Date(NOW.getTime() + 20 * HOUR),
+    );
+    const old = { practiceId: P, patientId: `${P}-Ana`, channel: 'email', type: 'recall' };
+    const metadata = { to: 'ana@example.test', body: 'x' };
+    await prisma.reminder.create({
+      data: { ...old, metadata, id: `${P}-old`, scheduledAt: new Date(NOW.getTime() - 5 * DAY) },
+    });
+
+    expect(await runReminders(NOW)).toEqual({ mode: 'off', sent: 0, failed: 0 });
+    vi.stubEnv('REMINDERS_AUTOMATION', 'live');
+    sent.email.mockRejectedValueOnce(new Error('mail service down'));
+    expect(await runReminders(NOW)).toEqual({ mode: 'live', sent: 0, failed: 1 });
+    expect(await runReminders(NOW)).toEqual({ mode: 'live', sent: 1, failed: 0 });
+    expect(await runReminders(NOW)).toEqual({ mode: 'live', sent: 0, failed: 0 });
+    expect(sent.email).toHaveBeenCalledTimes(2);
+    vi.stubEnv('REMINDERS_PRACTICE_ID', '');
+    expect(await runReminders(NOW)).toMatchObject({ problem: expect.any(String) });
   });
 
   it('waits for morning rather than texting at night', async () => {

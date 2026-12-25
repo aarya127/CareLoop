@@ -45,6 +45,9 @@ importers:
       '@careloop/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@careloop/worker':
+        specifier: workspace:*
+        version: link:../worker
       '@fastify/cookie':
         specifier: ^11.0.2
         version: 11.0.2

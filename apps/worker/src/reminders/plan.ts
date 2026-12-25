@@ -9,6 +9,7 @@ import {
   recallReminderId,
 } from './automation';
 import type { AutomationConfig } from './automation';
+import { mayRemind, reminderAnswers } from './consent';
 import { appointmentContent, pickContact, recallContent } from './content';
 
 const MINUTE_MS = 60 * 1000;
@@ -36,6 +37,7 @@ type ActiveConfig = AutomationConfig & { mode: 'test' | 'live' };
 interface PracticeInfo {
   id: string;
   name: string;
+  address: string | null;
   timeZone: string;
 }
 
@@ -129,16 +131,21 @@ async function planAppointmentReminders(config: ActiveConfig, practice: Practice
     // Staff already reminded them by hand about this time.
     return !a.reminders.some((r) => !isAutomatic(r.id) && r.createdAt.getTime() >= moved);
   });
-  const patients = await loadPatients(
-    practice.id,
-    due.map((a) => a.patientId!),
-  );
+  const patientIds = due.map((a) => a.patientId!);
+  const patients = await loadPatients(practice.id, patientIds);
+  const answers = await reminderAnswers(practice.id, patientIds);
 
   const rows: Prisma.ReminderCreateManyInput[] = [];
   let unreachable = 0;
+  let notAgreed = 0;
   for (const appointment of due) {
+    if (!mayRemind('visit', answers.get(appointment.patientId!), config)) {
+      notAgreed += 1;
+      continue;
+    }
     const patient = patients.get(appointment.patientId!);
-    const contact = patient && pickContact(patient, patient.recordSections[0]?.payload ?? null);
+    const contact =
+      patient && pickContact(patient, patient.recordSections[0]?.payload ?? null, config.canText);
     if (!patient || !contact) {
       unreachable += 1;
       continue;
@@ -159,7 +166,7 @@ async function planAppointmentReminders(config: ActiveConfig, practice: Practice
         startsAt: appointment.start.toISOString(),
         ...appointmentContent(contact.channel, {
           firstName: patient.firstName,
-          clinic: { name: practice.name, phone: config.clinicPhone },
+          clinic: { name: practice.name, phone: config.clinicPhone, address: practice.address },
           start: appointment.start,
           timeZone: practice.timeZone,
         }),
@@ -167,12 +174,12 @@ async function planAppointmentReminders(config: ActiveConfig, practice: Practice
     });
   }
   const { count } = await prisma.reminder.createMany({ data: rows, skipDuplicates: true });
-  return { created: count, unreachable };
+  return { created: count, unreachable, notAgreed };
 }
 
 async function planRecalls(config: ActiveConfig, practice: PracticeInfo, now: Date) {
   const { hour, weekend } = localTime(now, practice.timeZone);
-  if (weekend || hour < 9 || hour >= 17) return { created: 0, unreachable: 0 };
+  if (weekend || hour < 9 || hour >= 17) return { created: 0, unreachable: 0, notAgreed: 0 };
 
   const idPrefix = `${AUTO_PREFIX}${config.mode}-recall-`;
   const createdToday = await prisma.reminder.count({
@@ -183,7 +190,7 @@ async function planRecalls(config: ActiveConfig, practice: PracticeInfo, now: Da
     },
   });
   const room = RECALLS_PER_DAY - createdToday;
-  if (room <= 0) return { created: 0, unreachable: 0 };
+  if (room <= 0) return { created: 0, unreachable: 0, notAgreed: 0 };
 
   // Nothing marks a visit as completed yet, so any past visit that was not
   // cancelled or missed counts as attended.
@@ -239,17 +246,22 @@ async function planRecalls(config: ActiveConfig, practice: PracticeInfo, now: Da
     .filter((v) => !skip.has(v.patientId) && v.lastVisit <= newest && v.lastVisit >= oldest)
     // Most recently due first: they are the likeliest to come back.
     .sort((a, b) => b.lastVisit.getTime() - a.lastVisit.getTime());
-  const patients = await loadPatients(
-    practice.id,
-    due.map((v) => v.patientId),
-  );
+  const patientIds = due.map((v) => v.patientId);
+  const patients = await loadPatients(practice.id, patientIds);
+  const answers = await reminderAnswers(practice.id, patientIds);
 
   const rows: Prisma.ReminderCreateManyInput[] = [];
   let unreachable = 0;
+  let notAgreed = 0;
   for (const { patientId, lastVisit } of due) {
     if (rows.length >= room) break;
+    if (!mayRemind('recall', answers.get(patientId), config)) {
+      notAgreed += 1;
+      continue;
+    }
     const patient = patients.get(patientId);
-    const contact = patient && pickContact(patient, patient.recordSections[0]?.payload ?? null);
+    const contact =
+      patient && pickContact(patient, patient.recordSections[0]?.payload ?? null, config.canText);
     if (!patient || !contact) {
       unreachable += 1;
       continue;
@@ -265,13 +277,13 @@ async function planRecalls(config: ActiveConfig, practice: PracticeInfo, now: Da
         to: contact.to,
         ...recallContent(contact.channel, {
           firstName: patient.firstName,
-          clinic: { name: practice.name, phone: config.clinicPhone },
+          clinic: { name: practice.name, phone: config.clinicPhone, address: practice.address },
         }),
       },
     });
   }
   const { count } = await prisma.reminder.createMany({ data: rows, skipDuplicates: true });
-  return { created: count, unreachable };
+  return { created: count, unreachable, notAgreed };
 }
 
 /**
@@ -324,7 +336,7 @@ export async function planReminders(
   }
   const practice = await prisma.practice.findUnique({
     where: { id: config.practiceId },
-    select: { id: true, name: true, timeZone: true },
+    select: { id: true, name: true, address: true, timeZone: true },
   });
   if (!practice) {
     log(`[reminder-plan] practice ${config.practiceId} not found; nothing planned`);
@@ -337,13 +349,15 @@ export async function planReminders(
   const recalls = await planRecalls(active, practice, now);
   log(
     `[reminder-plan] mode=${config.mode} visits=${visits.created} recalls=${recalls.created} ` +
-      `no-contact-details=${visits.unreachable + recalls.unreachable}`,
+      `no-contact-details=${visits.unreachable + recalls.unreachable} ` +
+      `no-permission=${visits.notAgreed + recalls.notAgreed}`,
   );
 }
 
 /**
  * Why an automatic reminder should no longer go out, or null if it still should.
- * Checked right before sending, because the visit can change after planning.
+ * Checked right before sending, because the visit or the patient's answer can change
+ * after planning.
  */
 export async function outdatedReason(
   reminderId: string,
@@ -354,8 +368,17 @@ export async function outdatedReason(
   },
   practiceId: string,
   patientId: string,
+  config: AutomationConfig,
 ): Promise<string | null> {
   if (!isAutomatic(reminderId)) return null;
+  const kind = reminder.type === RECALL_TYPE ? 'recall' : 'visit';
+  const answers = await reminderAnswers(practiceId, [patientId]);
+  const patient = (await loadPatients(practiceId, [patientId])).get(patientId);
+  const optedOut =
+    patient && !pickContact(patient, patient.recordSections[0]?.payload ?? null, true);
+  if (optedOut || !mayRemind(kind, answers.get(patientId), config)) {
+    return 'Patient has not agreed to reminders';
+  }
   if (reminder.type === APPOINTMENT_REMINDER_TYPE) {
     const startsAt = (reminder.metadata as { startsAt?: string } | null)?.startsAt;
     return reminder.appointment?.start.toISOString() === startsAt

@@ -1,5 +1,10 @@
 import { api } from '@/lib/api';
-import type { IntakeDraft, IntakeDraftData, IntakeSubmitResult } from '@/types/intake';
+import type {
+  IntakeDraft,
+  IntakeDraftData,
+  IntakeSubmitResult,
+  SignedIntakeForm,
+} from '@/types/intake';
 
 /** A new patient who sent in the form and has no appointment yet. */
 export interface WaitingPatient {
@@ -17,6 +22,16 @@ export const intakeApi = {
 
   waiting(): Promise<WaitingPatient[]> {
     return api.get('/intake-submissions/waiting');
+  },
+
+  /** The forms a patient has signed, newest first. */
+  signedForms(patientId: string): Promise<SignedIntakeForm[]> {
+    return api.get(`/intake-submissions?patientId=${encodeURIComponent(patientId)}`);
+  },
+
+  /** Records that the signed-in clinician has gone through the form. */
+  markReviewed(id: string): Promise<{ reviewed: true }> {
+    return api.put(`/intake-submissions/${id}/review`, {});
   },
 
   /** Exchange a signed clinic link for a new draft capability. */
