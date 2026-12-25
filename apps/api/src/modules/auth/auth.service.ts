@@ -40,6 +40,7 @@ type SafeUser = {
   firstName: string;
   lastName: string;
   roles: string[];
+  practiceId: string;
 };
 
 type LoginResult = {
@@ -179,6 +180,7 @@ export class AuthService {
         email: true,
         firstName: true,
         lastName: true,
+        practiceId: true,
       },
     });
 
@@ -193,6 +195,7 @@ export class AuthService {
       firstName: user.firstName ?? 'CareLoop',
       lastName: user.lastName ?? 'User',
       roles,
+      practiceId: user.practiceId,
     };
   }
 
