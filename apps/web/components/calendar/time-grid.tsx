@@ -132,7 +132,7 @@ function AppointmentCard({
     <button
       type="button"
       onClick={onClick}
-      title={`${time} – ${format(appointment.endTime, 'h:mm a')} · ${appointment.patientName}`}
+      title={`${time} – ${format(appointment.endTime, 'h:mm a')} · ${[appointment.patientName, appointment.doctorName].filter(Boolean).join(' · ')}`}
       className={cn(
         'absolute overflow-hidden rounded-md border border-gray-200 bg-white px-1.5 text-left text-xs leading-4 shadow-sm hover:z-10 hover:shadow-md',
         cancelled && 'opacity-60',
@@ -148,8 +148,9 @@ function AppointmentCard({
         {appointment.patientName}
       </span>
       <span className="block truncate text-gray-600">
-        {time}
-        {cancelled ? ' · Cancelled' : appointment.procedure && ` · ${appointment.procedure}`}
+        {[time, ...(cancelled ? ['Cancelled'] : [appointment.doctorName, appointment.procedure])]
+          .filter(Boolean)
+          .join(' · ')}
       </span>
     </button>
   );

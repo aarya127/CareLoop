@@ -212,6 +212,23 @@ export function navigateCalendar(
   }
 }
 
+/** When the day, week or month on screen has no visits, the first one after it. */
+export function nextVisitAfterView(
+  date: Date,
+  viewMode: 'day' | 'week' | 'month',
+  appointments: CalendarAppointment[],
+): CalendarAppointment | null {
+  const [start, end] = {
+    day: () => [startOfDay(date), endOfDay(date)],
+    week: () => [startOfWeek(date, { weekStartsOn: 1 }), endOfWeek(date, { weekStartsOn: 1 })],
+    month: () => [startOfMonth(date), endOfMonth(date)],
+  }[viewMode]();
+  const upcoming = sortAppointmentsByTime(
+    appointments.filter((a) => a.status !== 'cancelled' && a.startTime >= start),
+  );
+  return upcoming.length > 0 && upcoming[0].startTime > end ? upcoming[0] : null;
+}
+
 /**
  * Get navigation display text
  */

@@ -103,6 +103,9 @@ export function PatientDetailDrawer({
                       {format(appointment.startTime, 'h:mm a')} -{' '}
                       {format(appointment.endTime, 'h:mm a')}
                     </div>
+                    {appointment.doctorName && (
+                      <div className="text-sm">With {appointment.doctorName}</div>
+                    )}
                   </div>
                 </div>
 

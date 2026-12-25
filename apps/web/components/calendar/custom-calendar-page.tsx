@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 import { addMonths, endOfMonth, format, startOfMonth, subMonths } from 'date-fns';
@@ -31,6 +31,7 @@ import {
   generateWeekViewDays,
   navigateCalendar,
   getNavigationDisplayText,
+  nextVisitAfterView,
 } from '@/lib/utils/calendar-helpers';
 
 /** API sources: manual | ai_booked | rescheduled (older rows may say `ai`). */
@@ -97,27 +98,49 @@ async function fetchDrawerPatient(patientId: string): Promise<PatientDrawerData[
   }
 }
 
-/** `embedded` drops the page's own top bar, for use inside the admin layout. */
-export default function CustomCalendarPage({ embedded = false }: { embedded?: boolean }) {
+/** A YYYY-MM-DD day as a local date, or today when it is missing or not a day. */
+function openingDate(day?: string): Date {
+  const date = new Date(`${day}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
+export default function CustomCalendarPage({
+  embedded = false,
+  openOn,
+}: {
+  /** Drops the page's own top bar, for use inside the admin layout. */
+  embedded?: boolean;
+  /** The day to open on, as YYYY-MM-DD. Today when left out. */
+  openOn?: string;
+}) {
   const { user } = useAuth();
   const practiceId = user?.practiceId ?? '';
 
-  const [appointments, setAppointments] = useState<CalendarAppointment[]>([]);
+  const [loadedAppointments, setAppointments] = useState<CalendarAppointment[]>([]);
+  const [dentists, setDentists] = useState<Array<{ id: string; name: string }>>([]);
+  const appointments = useMemo(
+    () =>
+      loadedAppointments.map((a) => ({
+        ...a,
+        doctorName: dentists.find((d) => d.id === a.doctorId)?.name ?? '',
+      })),
+    [loadedAppointments, dentists],
+  );
   const [apptStatus, setApptStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reloadKey, setReloadKey] = useState(0);
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [defaultStart, setDefaultStart] = useState<string | undefined>();
   const [moving, setMoving] = useState<MovingAppointment | undefined>();
 
-  const [calendarState, setCalendarState] = useState<CalendarState>({
-    currentDate: new Date(),
-    selectedDate: new Date(),
+  const [calendarState, setCalendarState] = useState<CalendarState>(() => ({
+    currentDate: openingDate(openOn),
+    selectedDate: openingDate(openOn),
     viewMode: 'week',
     selectedAppointment: null,
     isDrawerOpen: false,
     isBookingModalOpen: false,
     focusedAppointmentId: null,
-  });
+  }));
 
   const [drawerData, setDrawerData] = useState<PatientDrawerData | null>(null);
 
@@ -147,6 +170,15 @@ export default function CustomCalendarPage({ embedded = false }: { embedded?: bo
     };
     // Keyed on monthKey (not currentDate) so day/week navigation within a month doesn't refetch.
   }, [practiceId, monthKey, reloadKey]);
+
+  // The calendar still works without the names, so a failure here is not shown.
+  useEffect(() => {
+    if (!practiceId) return;
+    appointmentsApi
+      .providers()
+      .then(setDentists)
+      .catch(() => {});
+  }, [practiceId]);
 
   // Live appointment board: apply SSE events from colleagues' mutations
   const handleAppointmentEvent = useCallback((event: AppointmentEvent) => {
@@ -211,14 +243,11 @@ export default function CustomCalendarPage({ embedded = false }: { embedded?: bo
     }
   };
 
+  const goToDate = (date: Date) =>
+    setCalendarState((prev) => ({ ...prev, currentDate: date, selectedDate: date }));
+
   // Handle today button
-  const handleToday = () => {
-    setCalendarState((prev) => ({
-      ...prev,
-      currentDate: new Date(),
-      selectedDate: new Date(),
-    }));
-  };
+  const handleToday = () => goToDate(new Date());
 
   // Handle day click (from month view)
   const handleDayClick = (date: Date) => {
@@ -298,6 +327,10 @@ export default function CustomCalendarPage({ embedded = false }: { embedded?: bo
   // Generate view data based on current view mode
   const monthDays = generateMonthViewDays(calendarState.currentDate, appointments);
   const weekDays = generateWeekViewDays(calendarState.currentDate, appointments);
+  const nextVisit =
+    apptStatus === 'ready' && calendarState.viewMode !== 'agenda'
+      ? nextVisitAfterView(calendarState.currentDate, calendarState.viewMode, appointments)
+      : null;
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -387,6 +420,21 @@ export default function CustomCalendarPage({ embedded = false }: { embedded?: bo
           <div className="mx-6 mt-3 text-xs text-gray-500">Loading appointments…</div>
         )}
 
+        {nextVisit && (
+          <div className="mx-6 my-3 flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+            <span className="flex-1">
+              No visits this {calendarState.viewMode}. Next is {nextVisit.patientName} on{' '}
+              {format(nextVisit.startTime, "EEEE, MMMM d 'at' h:mm a")}.
+            </span>
+            <button
+              onClick={() => goToDate(nextVisit.startTime)}
+              className="font-medium text-sky-700 hover:underline"
+            >
+              Show it
+            </button>
+          </div>
+        )}
+
         {/* Calendar Views */}
         <div className="flex-1 relative overflow-hidden">
           <div className="absolute inset-0">
@@ -447,6 +495,7 @@ export default function CustomCalendarPage({ embedded = false }: { embedded?: bo
             ...prev.filter((a) => a.id !== appt.id),
             toCalendarAppt(appt),
           ]);
+          goToDate(new Date(appt.start));
           closeBooking();
         }}
       />

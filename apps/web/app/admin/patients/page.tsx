@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { format } from 'date-fns';
 import {
   Search,
   Filter,
@@ -22,6 +23,7 @@ import {
 import { AppointmentFormModal } from '@/components/appointments/appointment-form-modal';
 import { NewPatientSignUps } from '@/components/patients/new-patient-sign-ups';
 import { api } from '@/lib/api';
+import { formatApptDate, formatSlotTime, type AppointmentRecord } from '@/lib/api/appointments';
 import { formatBirthDate, type PatientListItem } from '@/lib/api/patients';
 import { useAuth } from '@/lib/auth/auth-context';
 import { MANAGEMENT_ROLES } from '@/lib/auth/types';
@@ -57,6 +59,7 @@ export default function AdminPatientsPage() {
   const { user } = useAuth();
   const [bookingFor, setBookingFor] = useState<PatientListItem | null>(null);
   const [bookings, setBookings] = useState(0);
+  const [lastBooked, setLastBooked] = useState<AppointmentRecord | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(0);
@@ -265,6 +268,24 @@ export default function AdminPatientsPage() {
           </button>
         </div>
       </div>
+
+      {lastBooked && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"
+        >
+          <p>
+            Booked: {lastBooked.title}, {formatApptDate(lastBooked.start)} at{' '}
+            {formatSlotTime(lastBooked.start)}.
+          </p>
+          <Link
+            href={`/admin/calendar?date=${format(new Date(lastBooked.start), 'yyyy-MM-dd')}`}
+            className="shrink-0 font-medium text-emerald-800 hover:underline"
+          >
+            See it on the calendar
+          </Link>
+        </div>
+      )}
 
       <NewPatientSignUps refreshKey={bookings} onBook={setBookingFor} />
 
@@ -514,7 +535,8 @@ export default function AdminPatientsPage() {
         practiceId={user?.practiceId ?? ''}
         userId={user?.id ?? ''}
         defaultPatient={bookingFor ?? undefined}
-        onSaved={() => {
+        onSaved={(appt) => {
+          setLastBooked(appt);
           setBookings((n) => n + 1);
           void loadPatients();
         }}
