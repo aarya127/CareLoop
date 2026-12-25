@@ -4,10 +4,12 @@ import Redis from 'ioredis';
 import { prisma } from '@careloop/db';
 import { QUEUE_NAMES, reminderAlertCutoff, reminderJobId } from '@careloop/shared';
 import type { ReminderScanJobData, AppointmentReminderJobData } from '@careloop/shared';
+import { automationConfig, sendableFilter } from '../reminders/automation';
+import { planReminders } from '../reminders/plan';
 
 const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:6379';
 
-// Reuse a single connection + Queue across scans. The scan runs every 60s, so
+// Reuse a single connection + Queue across scans. The scan runs repeatedly, so
 // creating and tearing down a Redis connection each time (the previous behavior)
 // churned connections needlessly.
 let remindersQueue: Queue<AppointmentReminderJobData> | null = null;
@@ -20,7 +22,7 @@ function getRemindersQueue(): Queue<AppointmentReminderJobData> {
 }
 
 /**
- * Scans the Reminder table for rows that are due (scheduledAt <= scanUpTo)
+ * Creates the automatic reminders that are due (when switched on), then scans the Reminder table for rows that are due (scheduledAt <= scanUpTo)
  * and still pending, then enqueues a send job for each on the REMINDERS queue.
  *
  * Reminders more than 90 days overdue are left alone: they are shown in the
@@ -41,11 +43,20 @@ export async function reminderScanProcessor(job: Job<ReminderScanJobData>): Prom
         return d;
       })();
 
+  const config = automationConfig();
+  try {
+    await planReminders((message) => job.log(message), new Date(), config);
+  } catch (err) {
+    // Reminders that already exist must still go out.
+    console.error('[reminder-plan] failed:', err);
+  }
+
   job.log(`[reminder-scan] scanning for pending reminders due before ${scanUpTo.toISOString()}`);
 
   const pending = await prisma.reminder.findMany({
     where: {
       status: 'pending',
+      ...sendableFilter(config.mode),
       // Older reminders are portal alerts, not messages.
       scheduledAt: { gte: reminderAlertCutoff(), lte: scanUpTo },
     },

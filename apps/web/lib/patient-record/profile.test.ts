@@ -72,6 +72,34 @@ describe('mergePersistedProfile', () => {
   });
 });
 
+describe('email and address', () => {
+  const api = toPatientProfileFromApi({
+    ...apiPatient,
+    email: 'ana@example.com',
+    addressStreet: '1 King St',
+    addressCity: 'Toronto',
+  });
+
+  it('come from the patient, ahead of an older saved copy', () => {
+    const merged = mergePersistedProfile(api, {
+      contact: {
+        ...api.contact,
+        email: 'old@example.com',
+        address: { street: 'Old St', city: '', state: '', postal_code: '', country: '' },
+      },
+    });
+    assert.equal(merged.contact.email, 'ana@example.com');
+    assert.equal(merged.contact.address.street, '1 King St');
+  });
+
+  it('fall back to the saved copy when the patient has none', () => {
+    const address = { street: 'Old St', city: '', state: '', postal_code: '', country: '' };
+    const blank = toPatientProfileFromApi(apiPatient);
+    const merged = mergePersistedProfile(blank, { contact: { ...blank.contact, address } });
+    assert.deepEqual(merged.contact.address, address);
+  });
+});
+
 describe('persistableProfile', () => {
   it('excludes API-owned and financial fields', () => {
     const saved = persistableProfile({

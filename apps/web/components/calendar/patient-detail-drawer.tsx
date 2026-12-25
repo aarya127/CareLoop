@@ -1,16 +1,19 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { differenceInYears, format, isValid, parseISO } from 'date-fns';
 import { X, User, Phone, Shield, Calendar, ExternalLink } from 'lucide-react';
-import type { PatientDrawerData, DrawerPatient } from '@/lib/types/calendar';
+import type { CalendarAppointment, PatientDrawerData, DrawerPatient } from '@/lib/types/calendar';
 import { getBookingSourceColor } from '@/lib/utils/calendar-helpers';
 
 interface PatientDetailDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   data: PatientDrawerData | null;
+  onMove: (appointment: CalendarAppointment) => void;
+  onCancel: (appointment: CalendarAppointment) => Promise<void>;
 }
 
 const drawerVariants = {
@@ -50,11 +53,19 @@ const FAILURE_TEXT: Record<string, string> = {
   server: 'The server returned an error.',
 };
 
-export function PatientDetailDrawer({ isOpen, onClose, data }: PatientDetailDrawerProps) {
+export function PatientDetailDrawer({
+  isOpen,
+  onClose,
+  data,
+  onMove,
+  onCancel,
+}: PatientDetailDrawerProps) {
+  const [cancelling, setCancelling] = useState(false);
   if (!data) return null;
 
   const { appointment, patient } = data;
   const loaded = patient.status === 'ready' ? patient.data : null;
+  const canChange = appointment.status === 'scheduled' || appointment.status === 'confirmed';
   const title = loaded ? `${loaded.firstName} ${loaded.lastName}` : appointment.patientName;
 
   return (
@@ -154,18 +165,41 @@ export function PatientDetailDrawer({ isOpen, onClose, data }: PatientDetailDraw
               {loaded && <PatientDetails patient={loaded} />}
             </div>
 
-            {loaded && (
+            {(loaded || canChange) && (
               <motion.footer
                 variants={drawerContentVariants}
-                className="sticky bottom-0 bg-white border-t border-gray-200 p-4"
+                className="sticky bottom-0 bg-white border-t border-gray-200 p-4 space-y-3"
               >
-                <Link
-                  href={`/patient-record?id=${encodeURIComponent(loaded.id)}`}
-                  className="w-full px-4 py-3 bg-sky-400 text-white rounded-xl font-medium hover:bg-sky-500 transition-colors flex items-center justify-center gap-2"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  Open full chart
-                </Link>
+                {canChange && (
+                  <div className="flex gap-3">
+                    <button
+                      onClick={() => onMove(appointment)}
+                      disabled={cancelling}
+                      className="flex-1 rounded-xl border border-gray-300 px-4 py-3 font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+                    >
+                      Move
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCancelling(true);
+                        void onCancel(appointment).finally(() => setCancelling(false));
+                      }}
+                      disabled={cancelling}
+                      className="flex-1 rounded-xl border border-red-200 px-4 py-3 font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                    >
+                      {cancelling ? 'Cancelling…' : 'Cancel appointment'}
+                    </button>
+                  </div>
+                )}
+                {loaded && (
+                  <Link
+                    href={`/patient-record?id=${encodeURIComponent(loaded.id)}`}
+                    className="w-full px-4 py-3 bg-sky-400 text-white rounded-xl font-medium hover:bg-sky-500 transition-colors flex items-center justify-center gap-2"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    Open full chart
+                  </Link>
+                )}
               </motion.footer>
             )}
           </motion.div>

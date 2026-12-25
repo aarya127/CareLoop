@@ -6,6 +6,7 @@ import {
   appointmentsApi,
   bookableSlots,
   formatSlotTime,
+  type AppointmentRecord,
   type CreateAppointmentInput,
   type TimeSlot,
 } from '@/lib/api/appointments';
@@ -20,13 +21,22 @@ interface Provider {
 interface AppointmentFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Called with the newly created appointment */
-  onCreated?: (appt: any) => void;
+  /** Called with the appointment that was booked or moved */
+  onSaved?: (appt: AppointmentRecord) => void;
   practiceId: string;
   userId: string; // logged-in staff user
   /** Pre-fill start date/time (ISO string) */
   defaultStart?: string;
+  /** Book for this patient */
+  defaultPatient?: PatientListItem;
+  /** Move this appointment to another time instead of booking a new one */
+  moving?: MovingAppointment;
 }
+
+export type MovingAppointment = Pick<
+  AppointmentRecord,
+  'id' | 'title' | 'providerId' | 'start' | 'end'
+>;
 
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 
@@ -45,20 +55,30 @@ export function AppointmentFormModal({ isOpen, ...props }: AppointmentFormModalP
 
 function AppointmentForm({
   onClose,
-  onCreated,
+  onSaved,
   practiceId,
   userId,
   defaultStart,
+  defaultPatient,
+  moving,
 }: Omit<AppointmentFormModalProps, 'isOpen'>) {
   const today = toDateInput(new Date());
 
   // Form fields
-  const [providers, setProviders] = useState<Provider[]>([]);
+  const [providers, setProviders] = useState<Provider[] | null>(null);
   const [providersError, setProvidersError] = useState(false);
-  const [providerId, setProviderId] = useState('');
-  const [date, setDate] = useState(defaultStart ? toDateInput(new Date(defaultStart)) : today);
-  const [duration, setDuration] = useState(30);
-  const [patient, setPatient] = useState<PatientListItem | null>(null);
+  const [providerId, setProviderId] = useState(moving?.providerId ?? '');
+  const [date, setDate] = useState(() => {
+    const opened = moving?.start ?? defaultStart;
+    const day = opened ? toDateInput(new Date(opened)) : today;
+    return day < today ? today : day;
+  });
+  const currentLength = moving
+    ? Math.round((new Date(moving.end).getTime() - new Date(moving.start).getTime()) / 60_000)
+    : 30;
+  const [duration, setDuration] = useState(currentLength);
+  const durations = DURATIONS.includes(currentLength) ? DURATIONS : [currentLength, ...DURATIONS];
+  const [patient, setPatient] = useState<PatientListItem | null>(defaultPatient ?? null);
   const [patientQuery, setPatientQuery] = useState('');
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -138,25 +158,27 @@ function AppointmentForm({
     setSubmitting(true);
     setSubmitError(null);
 
+    const time = { start: selectedSlot.start, end: selectedSlot.end };
     const dto: CreateAppointmentInput = {
       practiceId,
       userId,
       providerId,
       patientId: patient?.id,
       title: title || defaultTitle,
-      start: selectedSlot.start,
-      end: selectedSlot.end,
+      ...time,
       notes: notes || undefined,
       procedureCode: procedureCode || undefined,
       source: 'manual',
     };
 
     try {
-      const appt = await appointmentsApi.create(dto, iKeyRef.current);
-      onCreated?.(appt);
+      const appt = moving
+        ? await appointmentsApi.reschedule(moving.id, time)
+        : await appointmentsApi.create(dto, iKeyRef.current);
+      onSaved?.(appt);
       onClose();
     } catch (err: any) {
-      setSubmitError(err?.message ?? 'Failed to create appointment');
+      setSubmitError(err?.message ?? 'Failed to save the appointment');
     } finally {
       setSubmitting(false);
     }
@@ -167,7 +189,9 @@ function AppointmentForm({
       <div className="w-full max-w-2xl rounded-2xl bg-background shadow-xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between border-b px-6 py-4">
-          <h2 className="text-lg font-semibold">New Appointment</h2>
+          <h2 className="text-lg font-semibold">
+            {moving ? `Move ${moving.title}` : 'New Appointment'}
+          </h2>
           <button
             onClick={onClose}
             className="text-muted-foreground hover:text-foreground transition-colors"
@@ -187,16 +211,22 @@ function AppointmentForm({
                 <select
                   value={providerId}
                   onChange={(e) => setProviderId(e.target.value)}
+                  disabled={Boolean(moving)}
                   className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   required
                 >
                   <option value="">Select provider…</option>
-                  {providers.map((p) => (
+                  {providers?.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
                     </option>
                   ))}
                 </select>
+                {!providersError && providers?.length === 0 && (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    No dentists yet. An admin or manager can add them under Dentists &amp; Hours.
+                  </p>
+                )}
                 {providersError && (
                   <p className="mt-1 text-sm text-destructive">Could not load providers</p>
                 )}
@@ -223,7 +253,7 @@ function AppointmentForm({
                   onChange={(e) => setDuration(Number(e.target.value))}
                   className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {DURATIONS.map((d) => (
+                  {durations.map((d) => (
                     <option key={d} value={d}>
                       {d} min
                     </option>
@@ -231,59 +261,63 @@ function AppointmentForm({
                 </select>
               </div>
 
-              {/* Patient */}
-              <div>
-                <label htmlFor="appointment-patient" className="block text-sm font-medium mb-1">
-                  Patient
-                </label>
-                <PatientPicker
-                  id="appointment-patient"
-                  value={patient}
-                  onChange={setPatient}
-                  query={patientQuery}
-                  onQueryChange={setPatientQuery}
-                />
-                {!patient && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Without a patient, no reminder can be sent.
-                  </p>
-                )}
-              </div>
+              {!moving && (
+                <>
+                  {/* Patient */}
+                  <div>
+                    <label htmlFor="appointment-patient" className="block text-sm font-medium mb-1">
+                      Patient
+                    </label>
+                    <PatientPicker
+                      id="appointment-patient"
+                      value={patient}
+                      onChange={setPatient}
+                      query={patientQuery}
+                      onQueryChange={setPatientQuery}
+                    />
+                    {!patient && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Without a patient, no reminder can be sent.
+                      </p>
+                    )}
+                  </div>
 
-              {/* Title */}
-              <div>
-                <label className="block text-sm font-medium mb-1">Title</label>
-                <input
-                  type="text"
-                  value={title}
-                  placeholder={defaultTitle}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              </div>
+                  {/* Title */}
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Title</label>
+                    <input
+                      type="text"
+                      value={title}
+                      placeholder={defaultTitle}
+                      onChange={(e) => setTitle(e.target.value)}
+                      className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </div>
 
-              {/* Procedure code */}
-              <div>
-                <label className="block text-sm font-medium mb-1">Procedure Code</label>
-                <input
-                  type="text"
-                  value={procedureCode}
-                  placeholder="e.g. D1110"
-                  onChange={(e) => setProcedureCode(e.target.value)}
-                  className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              </div>
+                  {/* Procedure code */}
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Procedure Code</label>
+                    <input
+                      type="text"
+                      value={procedureCode}
+                      placeholder="e.g. D1110"
+                      onChange={(e) => setProcedureCode(e.target.value)}
+                      className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </div>
 
-              {/* Notes */}
-              <div>
-                <label className="block text-sm font-medium mb-1">Notes</label>
-                <textarea
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  rows={3}
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none"
-                />
-              </div>
+                  {/* Notes */}
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Notes</label>
+                    <textarea
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      rows={3}
+                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none"
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Right — availability table */}
@@ -344,7 +378,7 @@ function AppointmentForm({
                 Cancel
               </Button>
               <Button type="submit" disabled={submitting || !selectedSlot}>
-                {submitting ? 'Booking…' : 'Book Appointment'}
+                {submitting ? 'Saving…' : moving ? 'Move Appointment' : 'Book Appointment'}
               </Button>
             </div>
           </div>

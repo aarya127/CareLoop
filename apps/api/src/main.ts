@@ -176,6 +176,7 @@ async function bootstrap() {
       'Idempotency-Key',
       'X-Idempotency-Key',
       'X-CSRF-Token',
+      'X-Intake-Token',
       'X-Request-ID',
     ],
   });

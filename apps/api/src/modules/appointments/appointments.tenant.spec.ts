@@ -35,6 +35,7 @@ function makeService(
     findById: vi.fn(async () => appt),
     update: vi.fn(async () => appt),
     findConflicting: vi.fn(async () => []),
+    findPracticeTimeZone: vi.fn(async () => 'America/Toronto'),
     findInvalidReferences: vi.fn(async () => invalidReferences),
     create: vi.fn(async () => created),
     createIfAvailable: vi.fn(async () => created),

@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsEmail,
   IsIn,
   IsInt,
   IsOptional,
@@ -9,6 +10,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 const PATIENT_SORTS = ['name', 'age', 'nextAppointment', 'lastVisit'] as const;
@@ -42,7 +44,41 @@ export class ListPatientsQueryDto {
   offset: number = 0;
 }
 
-export class CreatePatientDto {
+/** Contact details shared by create and update. An empty value clears the field. */
+export class PatientContactDto {
+  @IsOptional()
+  @ValidateIf((dto: PatientContactDto) => dto.email !== '')
+  @IsEmail()
+  @MaxLength(254)
+  email?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  addressStreet?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  addressCity?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  addressProvince?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  addressPostalCode?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  addressCountry?: string | null;
+}
+
+export class CreatePatientDto extends PatientContactDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)
@@ -84,7 +120,7 @@ export class CreatePatientDto {
   emergencyContactPhone?: string | null;
 }
 
-export class UpdatePatientDto {
+export class UpdatePatientDto extends PatientContactDto {
   @IsOptional()
   @IsString()
   @MinLength(1)

@@ -53,6 +53,7 @@ const DAY = 24 * HOUR;
 function stored(overrides: Record<string, unknown> = {}) {
   return {
     status: 'pending',
+    patientId: 'patient-A',
     type: 'recall',
     channel: 'sms',
     metadata: { to: '+14165550100', body: 'Stored reminder' },
@@ -69,6 +70,7 @@ describe('remindersProcessor queue isolation', () => {
     vi.mocked(Twilio).mockReturnValue({ messages: { create: mocks.twilioCreate } } as any);
     vi.mocked(nodemailer.createTransport).mockReturnValue({ sendMail: mocks.sendMail } as any);
     mocks.sendMail.mockResolvedValue({ messageId: 'mail-test' });
+    delete process.env.REMINDERS_AUTOMATION;
     process.env.TWILIO_ACCOUNT_SID = 'AC-test';
     process.env.TWILIO_AUTH_TOKEN = 'token';
     process.env.TWILIO_PHONE_NUMBER = '+14165550199';
@@ -189,5 +191,26 @@ describe('remindersProcessor queue isolation', () => {
     );
     await remindersProcessor(job());
     expect(mocks.twilioCreate.mock.calls[0][0].body).toBe('Stored reminder');
+  });
+
+  it('does not retry a patient who has opted out of texts', async () => {
+    mocks.twilioCreate.mockRejectedValue(Object.assign(new Error('Unsubscribed'), { code: 21610 }));
+    await expect(remindersProcessor(job())).resolves.toBeUndefined();
+    expect(mocks.reminderUpdateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: { status: 'cancelled', failReason: 'Patient has opted out of texts' },
+      }),
+    );
+  });
+
+  it('in test mode never contacts the patient, even without a test address', async () => {
+    process.env.REMINDERS_AUTOMATION = 'test';
+    delete process.env.REMINDERS_TEST_SMS_TO;
+    await remindersProcessor(job());
+    expect(mocks.twilioCreate).not.toHaveBeenCalled();
+
+    process.env.REMINDERS_TEST_SMS_TO = '+14165550177';
+    await remindersProcessor(job());
+    expect(mocks.twilioCreate.mock.calls.map(([message]) => message.to)).toEqual(['+14165550177']);
   });
 });

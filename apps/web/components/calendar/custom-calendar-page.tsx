@@ -5,7 +5,10 @@ import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 import { addMonths, endOfMonth, format, startOfMonth, subMonths } from 'date-fns';
 import { appointmentsApi, type AppointmentRecord } from '@/lib/api/appointments';
-import { AppointmentFormModal } from '@/components/appointments/appointment-form-modal';
+import {
+  AppointmentFormModal,
+  type MovingAppointment,
+} from '@/components/appointments/appointment-form-modal';
 import { useAppointmentEvents, type AppointmentEvent } from '@/hooks/useAppointmentEvents';
 import { useAuth } from '@/lib/auth/auth-context';
 import { PUBLIC_API_URL } from '@/lib/config/api-client';
@@ -104,6 +107,7 @@ export default function CustomCalendarPage({ embedded = false }: { embedded?: bo
   const [reloadKey, setReloadKey] = useState(0);
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [defaultStart, setDefaultStart] = useState<string | undefined>();
+  const [moving, setMoving] = useState<MovingAppointment | undefined>();
 
   const [calendarState, setCalendarState] = useState<CalendarState>({
     currentDate: new Date(),
@@ -261,6 +265,36 @@ export default function CustomCalendarPage({ embedded = false }: { embedded?: bo
     }));
   };
 
+  const handleMove = (appointment: CalendarAppointment) => {
+    closeDrawer();
+    setMoving({
+      id: appointment.id,
+      title: appointment.patientName,
+      providerId: appointment.doctorId,
+      start: appointment.startTime.toISOString(),
+      end: appointment.endTime.toISOString(),
+    });
+    setBookingModalOpen(true);
+  };
+
+  const handleCancel = async (appointment: CalendarAppointment) => {
+    if (!confirm(`Cancel "${appointment.patientName}"?`)) return;
+    try {
+      await appointmentsApi.cancel(appointment.id, 'Cancelled by staff');
+      setAppointments((prev) =>
+        prev.map((a) => (a.id === appointment.id ? { ...a, status: 'cancelled' } : a)),
+      );
+      closeDrawer();
+    } catch {
+      alert('Failed to cancel appointment.');
+    }
+  };
+
+  const closeBooking = () => {
+    setBookingModalOpen(false);
+    setMoving(undefined);
+  };
+
   // Generate view data based on current view mode
   const monthDays = generateMonthViewDays(calendarState.currentDate, appointments);
   const weekDays = generateWeekViewDays(calendarState.currentDate, appointments);
@@ -395,22 +429,25 @@ export default function CustomCalendarPage({ embedded = false }: { embedded?: bo
         isOpen={calendarState.isDrawerOpen}
         onClose={closeDrawer}
         data={drawerData}
+        onMove={handleMove}
+        onCancel={handleCancel}
       />
 
       {/* Appointment booking modal */}
       <AppointmentFormModal
         isOpen={bookingModalOpen}
-        onClose={() => setBookingModalOpen(false)}
+        onClose={closeBooking}
         practiceId={practiceId}
         userId={user?.id ?? ''}
-        defaultStart={defaultStart}
-        onCreated={(appt) => {
-          // The live update for this booking may have arrived first.
+        defaultStart={moving ? undefined : defaultStart}
+        moving={moving}
+        onSaved={(appt) => {
+          // The live update for this change may have arrived first.
           setAppointments((prev) => [
             ...prev.filter((a) => a.id !== appt.id),
             toCalendarAppt(appt),
           ]);
-          setBookingModalOpen(false);
+          closeBooking();
         }}
       />
 

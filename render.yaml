@@ -25,6 +25,9 @@ services:
         generateValue: true
       - key: ENCRYPTION_KEY
         generateValue: true
+      # Signs the patient sign-up links; without it staff can't create one.
+      - key: INTAKE_TOKEN_SECRET
+        generateValue: true
       - key: SESSION_TTL_SECONDS
         value: "86400"
       - key: WEB_URL
@@ -55,7 +58,7 @@ services:
     dockerfilePath: ./apps/worker/Dockerfile
     dockerContext: .
     region: oregon
-    plan: free
+    plan: starter   # paid: Render has no free plan for background workers
     envVars:
       - key: NODE_ENV
         value: production
@@ -90,4 +93,18 @@ services:
       - key: SMTP_PASS
         sync: false
       - key: SMTP_FROM
+        sync: false
+      # ── Automatic reminders and follow-ups ──
+      # off:  nothing automatic is created (reminders staff send by hand still go out)
+      # test: every message the worker sends goes to the REMINDERS_TEST_* addresses
+      # live: messages go to patients
+      - key: REMINDERS_AUTOMATION
+        value: 'off'
+      - key: REMINDERS_PRACTICE_ID # id of the one clinic this runs for
+        sync: false
+      - key: CLINIC_PHONE # number patients are told to call
+        sync: false
+      - key: REMINDERS_TEST_SMS_TO # e.g. +14165550123
+        sync: false
+      - key: REMINDERS_TEST_EMAIL_TO
         sync: false

@@ -15,6 +15,7 @@ import {
   BarChart3,
   UserCircle,
   UserPlus,
+  Clock,
   Bell,
   ChevronDown,
   ClipboardList,
@@ -68,6 +69,12 @@ const navigation: NavItem[] = [
     name: 'Appointments',
     href: '/admin/appointments',
     icon: ClipboardList,
+  },
+  {
+    name: 'Dentists & Hours',
+    href: '/admin/dentists',
+    icon: Clock,
+    roles: MANAGEMENT_ROLES,
   },
   {
     name: 'AI Assistant',

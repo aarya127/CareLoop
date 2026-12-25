@@ -2,8 +2,14 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@careloop/db';
 import { PatientsRepository } from './patients.repository';
 import { AuditService } from '../audit/audit.service';
+import { isValidEmail } from '@careloop/shared';
 import { decryptSensitiveField } from '../../common/security/field-encryption';
-import type { CreatePatientDto, ListPatientsQueryDto, UpdatePatientDto } from './dto';
+import type {
+  CreatePatientDto,
+  ListPatientsQueryDto,
+  PatientContactDto,
+  UpdatePatientDto,
+} from './dto';
 
 @Injectable()
 export class PatientsService {
@@ -54,6 +60,50 @@ export class PatientsService {
       age -= 1;
     }
     return age;
+  }
+
+  /** Email and address fields present in the dto; an empty value clears the field. */
+  private contactData(dto: PatientContactDto) {
+    const { email, addressStreet, addressCity, addressProvince, addressPostalCode } = dto;
+    const fields = {
+      email,
+      addressStreet,
+      addressCity,
+      addressProvince,
+      addressPostalCode,
+      addressCountry: dto.addressCountry,
+    };
+    return Object.fromEntries(
+      Object.entries(fields)
+        .filter(([, value]) => value !== undefined)
+        .map(([key, value]) => [key, value?.trim() || null]),
+    );
+  }
+
+  /**
+   * The patient record screen saves email and address inside its profile section.
+   * Copy them onto the patient so reminders and lists use the same details.
+   */
+  private profileContactData(payload: unknown) {
+    const contact = (payload as { contact?: { email?: unknown; address?: unknown } } | null)
+      ?.contact;
+    if (!contact) return null;
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    const data: PatientContactDto = {};
+    if (contact.email !== undefined) {
+      const email = text(contact.email);
+      // Older builds saved made-up "@careloop.local" addresses.
+      data.email = isValidEmail(email) && !email.endsWith('@careloop.local') ? email : null;
+    }
+    if (contact.address && typeof contact.address === 'object') {
+      const address = contact.address as Record<string, unknown>;
+      data.addressStreet = text(address.street);
+      data.addressCity = text(address.city);
+      data.addressProvince = text(address.state);
+      data.addressPostalCode = text(address.postal_code);
+      data.addressCountry = text(address.country);
+    }
+    return this.contactData(data);
   }
 
   /** Extract emergency-contact fields from either flat or nested dto shapes. */
@@ -192,15 +242,13 @@ export class PatientsService {
         id: patient.id,
         first_name: patient.firstName,
         last_name: patient.lastName,
-        // Patient has no email column yet; empty string beats a fabricated
-        // "@careloop.local" address that looks real in the UI.
-        email: '',
+        email: patient.email ?? '',
         phone: patient.phoneE164 ?? 'N/A',
         age: this.toAge(patient.dateOfBirth),
         date_of_birth: patient.dateOfBirth,
         primary_doctor_name: appointmentMeta?.providerName ?? 'Unassigned',
         next_appointment_date: appointmentMeta?.nextDate ?? null,
-        last_visit_date: appointmentMeta?.lastDate ?? null,
+        last_visit_date: appointmentMeta?.lastDate ?? patient.previousLastVisit ?? null,
         has_allergies: patientsWithAllergies.has(patient.id),
         requires_pre_medication: false,
         has_outstanding_balance: outstandingCentsByPatient.get(patient.id) ?? 0,
@@ -253,6 +301,7 @@ export class PatientsService {
           lastName: dto.lastName.trim(),
           dateOfBirth: this.birthDate(dto.dateOfBirth) ?? null,
           phoneE164: dto.phone ?? null,
+          ...this.contactData(dto),
           patientType: dto.patientType ?? 'existing',
           gender: dto?.gender ?? null,
           ...this.emergencyContactData(dto),
@@ -302,6 +351,7 @@ export class PatientsService {
           lastName: dto.lastName?.trim(),
           dateOfBirth: this.birthDate(dto.dateOfBirth),
           phoneE164: dto.phone,
+          ...this.contactData(dto),
           patientType: dto.patientType,
           gender: dto?.gender ?? undefined,
           ...this.emergencyContactData(dto),
@@ -411,12 +461,19 @@ export class PatientsService {
     if (!this.isValidRecordSection(section) || payload === undefined) return null;
     if (!(await this.assertPatientInPractice(practiceId, patientId))) return null;
 
-    const record = await this.patientsRepository.prisma.patientRecordSection.upsert({
+    const saveSection = this.patientsRepository.prisma.patientRecordSection.upsert({
       where: { patientId_section: { patientId, section } },
       create: { patientId, section, payload: payload as Prisma.InputJsonValue },
       update: { payload: payload as Prisma.InputJsonValue },
       select: { payload: true },
     });
+    const contact = section === 'profile' ? this.profileContactData(payload) : null;
+    if (!contact) return (await saveSection).payload;
+
+    const [record] = await this.patientsRepository.prisma.$transaction([
+      saveSection,
+      this.patientsRepository.prisma.patient.update({ where: { id: patientId }, data: contact }),
+    ]);
     return record.payload;
   }
 }

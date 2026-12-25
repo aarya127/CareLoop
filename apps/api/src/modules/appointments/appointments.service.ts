@@ -19,6 +19,16 @@ import type {
 
 export const APPT_EVENTS_CHANNEL = (practiceId: string) => `appt-events:${practiceId}`;
 
+/** YYYY-MM-DD at the clinic. Availability is cached per clinic day, not per UTC day. */
+export function localDate(at: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(at);
+}
+
 export interface AppointmentEventPayload {
   type: 'created' | 'cancelled' | 'rescheduled';
   id: string;
@@ -55,6 +65,11 @@ export class AppointmentsService {
       throw new NotFoundException('Appointment not found');
     }
     return appt;
+  }
+
+  /** The clinic's own time zone, which decides both its bookings and what day it is there. */
+  private async practiceTimeZone(practiceId: string): Promise<string> {
+    return (await this.repo.findPracticeTimeZone(practiceId)) ?? 'America/New_York';
   }
 
   // ── Queries ───────────────────────────────────────────────────────────────
@@ -143,6 +158,7 @@ export class AppointmentsService {
       if (cached) return cached.body;
     }
 
+    const practiceTimeZone = await this.practiceTimeZone(practiceId);
     const appointment = await this.repo.createIfAvailable({
       practiceId,
       userId: dto.userId,
@@ -152,7 +168,7 @@ export class AppointmentsService {
       title: dto.title ?? 'Appointment',
       start,
       end,
-      timeZone: dto.timeZone ?? 'America/New_York',
+      timeZone: dto.timeZone ?? practiceTimeZone,
       notes: dto.notes,
       procedureCode: dto.procedureCode,
       source: dto.source ?? 'manual',
@@ -178,7 +194,7 @@ export class AppointmentsService {
     });
 
     // Bust availability cache
-    const dateStr = start.toISOString().split('T')[0];
+    const dateStr = localDate(start, practiceTimeZone);
     await this.availability.invalidateCache(practiceId, dto.providerId, dateStr);
 
     if (scopedIdempotencyKey) {
@@ -255,8 +271,9 @@ export class AppointmentsService {
     });
 
     // Bust cache for old date and new date
-    const oldDate = appt.start.toISOString().split('T')[0];
-    const newDate = newStart.toISOString().split('T')[0];
+    const timeZone = await this.practiceTimeZone(practiceId);
+    const oldDate = localDate(appt.start, timeZone);
+    const newDate = localDate(newStart, timeZone);
     await Promise.all([
       this.availability.invalidateCache(practiceId, appt.providerId, oldDate),
       oldDate !== newDate
@@ -312,7 +329,7 @@ export class AppointmentsService {
     });
 
     // Bust availability cache
-    const dateStr = appt.start.toISOString().split('T')[0];
+    const dateStr = localDate(appt.start, await this.practiceTimeZone(practiceId));
     await this.availability.invalidateCache(practiceId, appt.providerId, dateStr);
 
     this.publishEvent({

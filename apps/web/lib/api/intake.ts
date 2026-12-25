@@ -1,7 +1,24 @@
 import { api } from '@/lib/api';
 import type { IntakeDraft, IntakeDraftData, IntakeSubmitResult } from '@/types/intake';
 
+/** A new patient who sent in the form and has no appointment yet. */
+export interface WaitingPatient {
+  id: string;
+  submittedAt: string;
+  phone: string;
+  patient: { id: string; first_name: string; last_name: string; date_of_birth: string | null };
+}
+
 export const intakeApi = {
+  /** A sign-up link staff can send to new patients. Admins and managers only. */
+  createLink(): Promise<{ url: string; expiresAt: string }> {
+    return api.post('/intake/links', undefined);
+  },
+
+  waiting(): Promise<WaitingPatient[]> {
+    return api.get('/intake-submissions/waiting');
+  },
+
   /** Exchange a signed clinic link for a new draft capability. */
   async createDraft(linkToken: string): Promise<IntakeDraft> {
     const draft = await api.post<IntakeDraft>('/intake/drafts', { linkToken });

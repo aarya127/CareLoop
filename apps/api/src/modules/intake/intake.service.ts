@@ -9,6 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { IdempotencyService } from '../../common/services/idempotency.service';
 import type { CreateDraftDto, UpdateDraftDto, IntakeDraftData, DemographicsData } from './dto';
 import { hashDraftToken, IntakeTokenService } from './intake-token.service';
+import { toE164 } from '../../common/utils/phone';
 
 @Injectable()
 export class IntakeService {
@@ -125,13 +126,23 @@ export class IntakeService {
       // Patient, insurance, submission, and final draft state commit atomically.
       // The repository locks the draft row so distinct concurrent idempotency
       // keys cannot create duplicate patient records.
-      const result = await this.intakeRepository.submitDraft(
+      const saved = await this.intakeRepository.submitDraft(
         id,
         draft.practiceId,
         data,
         dateOfBirth,
         scopedIdempotencyKey,
       );
+      // This goes back to a public form: only what the sender typed, never the record.
+      const result = {
+        patient: {
+          id: saved.patient.id,
+          firstName: data.demographics!.firstName!.trim(),
+          lastName: data.demographics!.lastName!.trim(),
+        },
+        insurance: saved.insurance ? { id: saved.insurance.id } : null,
+        submission: { id: saved.submission.id },
+      };
 
       // 7. Audit
       void this.auditService.record({
@@ -183,6 +194,11 @@ export class IntakeService {
     if (!d.dateOfBirth) throw new BadRequestException('Date of birth is required');
     if (!d.email?.trim() && !d.phone?.trim()) {
       throw new BadRequestException('At least one of email or phone is required');
+    }
+    if (d.phone?.trim() && !toE164(d.phone)) {
+      throw new BadRequestException(
+        'Phone number is not valid. Please go back and enter it with the area code, such as 416 555 0123',
+      );
     }
 
     const ins = data.insurance;

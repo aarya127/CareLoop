@@ -91,6 +91,7 @@ export default function AppointmentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [moving, setMoving] = useState<AppointmentRecord | undefined>();
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   // appointmentId → most recent Reminder. While this is loading or has failed we don't
@@ -127,6 +128,11 @@ export default function AppointmentsPage() {
   useEffect(() => {
     refresh();
   }, [practiceId]);
+
+  function closeModal() {
+    setModalOpen(false);
+    setMoving(undefined);
+  }
 
   async function handleCancel(appt: AppointmentRecord) {
     if (!confirm(`Cancel "${appt.title}"?`)) return;
@@ -239,15 +245,20 @@ export default function AppointmentsPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     {appt.status !== 'cancelled' && appt.status !== 'completed' && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-destructive hover:text-destructive"
-                        disabled={cancellingId === appt.id}
-                        onClick={() => handleCancel(appt)}
-                      >
-                        {cancellingId === appt.id ? '…' : 'Cancel'}
-                      </Button>
+                      <>
+                        <Button size="sm" variant="ghost" onClick={() => setMoving(appt)}>
+                          Move
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive hover:text-destructive"
+                          disabled={cancellingId === appt.id}
+                          onClick={() => handleCancel(appt)}
+                        >
+                          {cancellingId === appt.id ? '…' : 'Cancel'}
+                        </Button>
+                      </>
                     )}
                   </td>
                 </tr>
@@ -258,13 +269,18 @@ export default function AppointmentsPage() {
       )}
 
       <AppointmentFormModal
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        isOpen={modalOpen || Boolean(moving)}
+        onClose={closeModal}
+        moving={moving}
         practiceId={practiceId}
         userId={user?.id ?? ''}
-        onCreated={(appt) => {
-          setAppointments((prev) => [appt, ...prev]);
-          setModalOpen(false);
+        onSaved={(appt) => {
+          setAppointments((prev) =>
+            [...prev.filter((a) => a.id !== appt.id), appt].sort(
+              (a, b) => new Date(a.start).getTime() - new Date(b.start).getTime(),
+            ),
+          );
+          closeModal();
         }}
       />
     </main>

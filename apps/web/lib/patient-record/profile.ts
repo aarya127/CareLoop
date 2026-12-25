@@ -6,6 +6,12 @@ export type ApiPatient = {
   lastName: string;
   dateOfBirth?: string | null;
   phoneE164?: string | null;
+  email?: string | null;
+  addressStreet?: string | null;
+  addressCity?: string | null;
+  addressProvince?: string | null;
+  addressPostalCode?: string | null;
+  addressCountry?: string | null;
   gender?: string | null;
   emergencyContactName?: string | null;
   emergencyContactRelationship?: string | null;
@@ -35,9 +41,15 @@ export function toPatientProfileFromApi(patient: ApiPatient): PatientProfile {
       : 'prefer_not_to_say',
     preferences: { appointment_reminder_method: 'email', communication_language: 'en' },
     contact: {
-      email: '',
+      email: patient.email ?? '',
       phone: patient.phoneE164 ?? '',
-      address: { street: '', city: '', state: '', postal_code: '', country: '' },
+      address: {
+        street: patient.addressStreet ?? '',
+        city: patient.addressCity ?? '',
+        state: patient.addressProvince ?? '',
+        postal_code: patient.addressPostalCode ?? '',
+        country: patient.addressCountry ?? '',
+      },
       ...(patient.emergencyContactName || patient.emergencyContactPhone
         ? {
             emergency_contact: {
@@ -64,9 +76,10 @@ export function toPatientProfileFromApi(patient: ApiPatient): PatientProfile {
 const isFabricatedEmail = (email?: string) => Boolean(email?.endsWith('@careloop.local'));
 
 /**
- * Overlays the saved profile section (email, address, preferences, photo — data
- * the Patient table has no column for) onto the API profile. Fields the API owns
- * (name, DOB, gender, phone, insurance) always come from the API; financials are
+ * Overlays the saved profile section (preferences, photo) onto the API profile.
+ * Fields the API owns (name, DOB, gender, phone, insurance) always come from the API.
+ * Email and address come from the API too; the saved copy is used only when the API
+ * has none, for records saved before the Patient table had those columns. Financials are
  * never taken from the saved copy because older builds persisted placeholder zeros.
  */
 export function mergePersistedProfile(
@@ -75,14 +88,17 @@ export function mergePersistedProfile(
 ): PatientProfile {
   if (!persisted) return api;
   const savedEmail = persisted.contact?.email;
+  const hasAddress = Object.values(api.contact.address).some(Boolean);
   return {
     ...api,
     profile_photo_url: persisted.profile_photo_url ?? api.profile_photo_url,
     preferences: persisted.preferences ?? api.preferences,
     contact: {
       ...api.contact,
-      email: savedEmail && !isFabricatedEmail(savedEmail) ? savedEmail : api.contact.email,
-      address: persisted.contact?.address ?? api.contact.address,
+      email: api.contact.email || (savedEmail && !isFabricatedEmail(savedEmail) ? savedEmail : ''),
+      address: hasAddress
+        ? api.contact.address
+        : (persisted.contact?.address ?? api.contact.address),
     },
   };
 }

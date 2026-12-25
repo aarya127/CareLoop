@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { prisma } from '../../config/database';
 import type { IntakeDraftData } from './dto';
 import { encryptSensitiveField } from '../../common/security/field-encryption';
+import { toE164 } from '../../common/utils/phone';
 
 @Injectable()
 export class IntakeRepository {
@@ -53,22 +54,51 @@ export class IntakeRepository {
       const demographics = data.demographics!;
       const emergencyContact = data.emergencyContact;
       const insurance = data.insurance;
-      const patient = await tx.patient.create({
-        data: {
-          practiceId,
-          firstName: demographics.firstName!.trim(),
-          lastName: demographics.lastName!.trim(),
-          dateOfBirth,
-          phoneE164: demographics.phone?.trim() || null,
-          patientType: 'new',
-          emergencyContactName: emergencyContact?.name?.trim() || null,
-          emergencyContactRelationship: emergencyContact?.relationship?.trim() || null,
-          emergencyContactPhone: emergencyContact?.phone?.trim() || null,
-        },
-      });
+      const firstName = demographics.firstName!.trim();
+      const lastName = demographics.lastName!.trim();
+      const phone = toE164(demographics.phone);
+      const address = demographics.address;
+
+      // Existing patients fill the form in again, and families share one phone. Only the
+      // same name, birth date and phone together mean it is the same person.
+      const alreadyOnFile = phone
+        ? await tx.patient.findFirst({
+            where: {
+              practiceId,
+              phoneE164: phone,
+              dateOfBirth,
+              firstName: { equals: firstName, mode: 'insensitive' },
+              lastName: { equals: lastName, mode: 'insensitive' },
+            },
+          })
+        : null;
+
+      // The form is public, so it never changes a record that already exists. What
+      // was typed is kept on the submission for staff to compare.
+      const patient =
+        alreadyOnFile ??
+        (await tx.patient.create({
+          data: {
+            practiceId,
+            firstName,
+            lastName,
+            dateOfBirth,
+            phoneE164: phone,
+            email: demographics.email?.trim() || null,
+            addressStreet: address?.street?.trim() || null,
+            addressCity: address?.city?.trim() || null,
+            addressProvince: address?.state?.trim() || null,
+            addressPostalCode: address?.zip?.trim() || null,
+            patientType: 'new',
+            emergencyContactName: emergencyContact?.name?.trim() || null,
+            emergencyContactRelationship: emergencyContact?.relationship?.trim() || null,
+            emergencyContactPhone:
+              toE164(emergencyContact?.phone) ?? (emergencyContact?.phone?.trim() || null),
+          },
+        }));
 
       const insuranceRecord =
-        insurance?.payerName && insurance.memberId
+        !alreadyOnFile && insurance?.payerName && insurance.memberId
           ? await tx.patientInsurance.create({
               data: {
                 patientId: patient.id,

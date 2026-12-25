@@ -6,9 +6,11 @@ import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { IntakeModule } from './modules/intake/intake.module';
+import { IntakeInboxModule } from './modules/intake/intake-inbox.module';
 import { PatientsModule } from './modules/patients/patients.module';
 import { InsuranceModule } from './modules/insurance/insurance.module';
 import { AppointmentsModule } from './modules/appointments/appointments.module';
+import { ProvidersModule } from './modules/providers/providers.module';
 import { TreatmentsModule } from './modules/treatments/treatments.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -43,9 +45,11 @@ import { IdempotencyService } from './common/services/idempotency.service';
     AuthModule,
     UsersModule,
     IntakeModule,
+    IntakeInboxModule,
     PatientsModule,
     InsuranceModule,
     AppointmentsModule,
+    ProvidersModule,
     TreatmentsModule,
     BillingModule,
     PaymentsModule,

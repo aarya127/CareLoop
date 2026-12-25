@@ -9,6 +9,11 @@ import {
 import type { AppointmentReminderJobData } from '@careloop/shared';
 import { prisma } from '@careloop/db';
 import type { Prisma } from '@careloop/db';
+import { automationConfig, maySend } from '../reminders/automation';
+import { outdatedReason } from '../reminders/plan';
+
+/** Twilio's code for a number that has replied STOP. */
+const TWILIO_OPTED_OUT = 21610;
 
 // ── Audit helper ─────────────────────────────────────────────────────────────
 
@@ -97,6 +102,7 @@ export async function remindersProcessor(job: Job<AppointmentReminderJobData>): 
     where: { id: reminderId, practiceId },
     select: {
       status: true,
+      patientId: true,
       type: true,
       channel: true,
       metadata: true,
@@ -111,6 +117,12 @@ export async function remindersProcessor(job: Job<AppointmentReminderJobData>): 
     return;
   }
 
+  const config = automationConfig();
+  if (!maySend(reminderId, config.mode)) {
+    job.log(`[reminder:${reminderId}] automatic reminders are ${config.mode}; not sending`);
+    return;
+  }
+
   const isLate = Date.now() - reminder.scheduledAt.getTime() > REMINDER_LATE_AFTER_MS;
   const isAppointmentReminder = reminder.type === APPOINTMENT_REMINDER_TYPE;
   // Without a linked appointment the visit time is unknown, so a late one is dropped.
@@ -118,13 +130,17 @@ export async function remindersProcessor(job: Job<AppointmentReminderJobData>): 
     isAppointmentReminder &&
     (reminder.appointment ? reminder.appointment.start.getTime() < Date.now() : isLate);
 
-  if (reminder.appointment?.status === 'cancelled' || visitHasPassed) {
-    const reason = visitHasPassed ? 'Appointment has already passed' : 'Appointment was cancelled';
+  const cancelReason = visitHasPassed
+    ? 'Appointment has already passed'
+    : reminder.appointment?.status === 'cancelled'
+      ? 'Appointment was cancelled'
+      : await outdatedReason(reminderId, reminder, practiceId, reminder.patientId);
+  if (cancelReason) {
     await prisma.reminder.updateMany({
       where: { id: reminderId, practiceId, status: { in: ['pending', 'failed'] } },
-      data: { status: 'cancelled', failReason: reason },
+      data: { status: 'cancelled', failReason: cancelReason },
     });
-    job.log(`[reminder:${reminderId}] ${reason}; not sending`);
+    job.log(`[reminder:${reminderId}] ${cancelReason}; not sending`);
     return;
   }
   if (reminder.scheduledAt < reminderAlertCutoff()) {
@@ -168,34 +184,69 @@ export async function remindersProcessor(job: Job<AppointmentReminderJobData>): 
     throw new Error(`Reminder ${reminderId} has unsupported channel`);
   }
 
+  // In test mode no patient is ever contacted, whoever created the reminder.
+  const testing = config.mode === 'test';
+  const recipient = !testing
+    ? to
+    : effectiveChannel === 'sms'
+      ? config.testSmsTo
+      : config.testEmailTo;
+  if (!recipient) {
+    await prisma.reminder.updateMany({
+      where: { id: reminderId, practiceId, status: 'sending' },
+      data: {
+        status: 'cancelled',
+        failReason: `Test mode: no test ${effectiveChannel} address set`,
+      },
+    });
+    job.log(`[reminder:${reminderId}] test mode without a test address; not sending`);
+    return;
+  }
+
   job.log(`[reminder:${reminderId}] Sending via ${effectiveChannel}`);
 
   try {
     let messageId: string;
     if (effectiveChannel === 'email') {
       messageId = await sendEmail(
-        to,
-        `${notice ? 'Overdue: ' : ''}${subject ?? 'Your appointment reminder'}`,
+        recipient,
+        `${testing ? '[Test] ' : ''}${notice ? 'Overdue: ' : ''}${subject ?? 'Your appointment reminder'}`,
         `${notice ? `<p><strong>${notice}</strong></p>` : ''}${content || '<p>You have an upcoming appointment.</p>'}`,
       );
     } else {
       const text = content || 'You have an upcoming appointment.';
-      messageId = await sendSms(to, notice ? `${notice} ${text}` : text);
+      messageId = await sendSms(
+        recipient,
+        `${testing ? '[Test] ' : ''}${notice ? `${notice} ` : ''}${text}`,
+      );
     }
 
     await prisma.reminder.updateMany({
       where: { id: reminderId, practiceId, status: 'sending' },
-      data: { status: 'sent', sentAt: new Date() },
+      data: testing
+        ? // The patient was not contacted, so their record must not say they were.
+          { status: 'cancelled', failReason: 'Test mode: sent to the test address only' }
+        : { status: 'sent', sentAt: new Date() },
     });
 
     void auditReminder(practiceId, 'reminder_sent', 'success', {
       reminderId,
       channel: effectiveChannel,
       messageId,
+      ...(testing && { test: true }),
     } as Prisma.InputJsonValue);
 
     job.log(`[reminder:${reminderId}] Sent. messageId=${messageId}`);
   } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === TWILIO_OPTED_OUT) {
+      // Trying again can never work, and the patient asked not to be texted.
+      await prisma.reminder.updateMany({
+        where: { id: reminderId, practiceId, status: 'sending' },
+        data: { status: 'cancelled', failReason: 'Patient has opted out of texts' },
+      });
+      job.log(`[reminder:${reminderId}] recipient has opted out of texts`);
+      return;
+    }
     const reason = err instanceof Error ? err.message : String(err);
     await prisma.reminder
       .updateMany({

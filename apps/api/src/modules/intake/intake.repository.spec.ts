@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   const tx = {
     $queryRawUnsafe: vi.fn(),
-    patient: { create: vi.fn() },
+    patient: { create: vi.fn(), findFirst: vi.fn() },
     patientInsurance: { create: vi.fn() },
     intakeSubmission: { create: vi.fn() },
     intakeDraft: { update: vi.fn() },

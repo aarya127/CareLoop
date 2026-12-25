@@ -12,12 +12,14 @@ import type { AnalyticsRefreshJobData, ReminderScanJobData } from '@careloop/sha
  * Returns the Queue handles so the caller can close them on shutdown.
  */
 export async function registerSchedulers(connection: Redis): Promise<Queue[]> {
-  // Every minute: scan for reminders due within the look-ahead window and enqueue
-  // sends. The scan is idempotent per reminder id, so overlapping runs are safe.
+  // Every 15 minutes: create the automatic reminders that are due, then enqueue sends
+  // for everything due within the look-ahead window. Reminders staff schedule are
+  // queued with their own delay, so they do not wait for this. Running more often
+  // would keep the Neon database from ever going idle. The scan is idempotent per reminder id, so overlapping runs are safe.
   const schedulerQueue = new Queue<ReminderScanJobData>(QUEUE_NAMES.SCHEDULER, { connection });
   await schedulerQueue.upsertJobScheduler(
     'reminder-scan',
-    { every: 60_000 },
+    { every: 15 * 60_000 },
     { name: 'reminder-scan', data: {} },
   );
 

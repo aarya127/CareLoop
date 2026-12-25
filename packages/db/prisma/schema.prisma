@@ -347,7 +347,15 @@ model Patient {
   firstName                    String
   lastName                     String
   dateOfBirth                  DateTime?
-  phoneE164                    String?
+  phoneE164                    String? // not unique: family members can share a number
+  email                        String?
+  addressStreet                String?
+  addressCity                  String?
+  addressProvince              String?
+  addressPostalCode            String?
+  addressCountry               String?
+  externalId                   String? // the patient's ID in the clinic's previous system
+  previousLastVisit            DateTime? // last visit in the previous system; later visits are Appointments
   patientType                  String    @default("existing")
   gender                       String?
   emergencyContactName         String?
@@ -383,7 +391,8 @@ model Patient {
   portalInvitations PatientInvitation[]
   portalResetTokens PatientPasswordResetToken[]
 
-  @@unique([practiceId, phoneE164])
+  @@unique([practiceId, externalId])
+  @@index([practiceId, phoneE164])
   @@index([practiceId, lastName, firstName])
 }
 
@@ -981,7 +990,7 @@ model PaymentRecord {
 // ============================================================================
 
 model Document {
-  id             String           @id @default(cuid())
+  id             String   @id @default(cuid())
   practiceId     String
   patientId      String?
   uploadedBy     String?
@@ -993,10 +1002,10 @@ model Document {
   storageKey     String // S3 key — never expose directly
   sizeBytes      Int?
   checksumSha256 String? // hex SHA-256 of file bytes, client-supplied
-  status         String           @default("uploading") // uploading, active, deleted
-  uploadedAt     DateTime         @default(now())
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  status         String   @default("uploading") // uploading, active, deleted
+  uploadedAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   practice Practice @relation(fields: [practiceId], references: [id], onDelete: Cascade)
   patient  Patient? @relation(fields: [patientId], references: [id], onDelete: SetNull)

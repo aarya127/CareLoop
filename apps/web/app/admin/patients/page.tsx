@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Search,
   Filter,
   Download,
+  Upload,
   Plus,
   Phone,
   MessageSquare,
@@ -17,9 +19,15 @@ import {
   ChevronDown,
   X,
 } from 'lucide-react';
-import { PUBLIC_API_URL } from '@/lib/config/api-client';
+import { AppointmentFormModal } from '@/components/appointments/appointment-form-modal';
+import { NewPatientSignUps } from '@/components/patients/new-patient-sign-ups';
+import { api } from '@/lib/api';
 import { formatBirthDate, type PatientListItem } from '@/lib/api/patients';
+import { useAuth } from '@/lib/auth/auth-context';
+import { MANAGEMENT_ROLES } from '@/lib/auth/types';
+import { ApiError } from '@/lib/http/api-error';
 import { apiFetch } from '@/lib/http/api-fetch';
+import { toE164 } from '@/lib/utils/phone';
 
 const PAGE_SIZE = 50;
 
@@ -46,7 +54,9 @@ interface AdminPatientCard extends PatientListItem {
 
 export default function AdminPatientsPage() {
   const router = useRouter();
-  const apiBaseUrl = PUBLIC_API_URL;
+  const { user } = useAuth();
+  const [bookingFor, setBookingFor] = useState<PatientListItem | null>(null);
+  const [bookings, setBookings] = useState(0);
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(0);
@@ -183,27 +193,21 @@ export default function AdminPatientsPage() {
       return;
     }
 
+    const phone = newPatientForm.phone.trim() ? toE164(newPatientForm.phone) : null;
+    if (newPatientForm.phone.trim() && !phone) {
+      setCreatePatientError('Enter the phone number with its area code, such as 416 555 0123.');
+      return;
+    }
+
     setIsCreatingPatient(true);
     try {
-      const payload = {
+      await api.post('/patients', {
         firstName: newPatientForm.firstName.trim(),
         lastName: newPatientForm.lastName.trim(),
-        phone: newPatientForm.phone.trim() || null,
+        phone,
         dateOfBirth: newPatientForm.dateOfBirth || null,
         patientType: newPatientForm.patientType,
-      };
-
-      const res = await fetch(`${apiBaseUrl}/patients`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
       });
-
-      const json = await res.json();
-      if (!res.ok || !json?.id) {
-        throw new Error('Failed to create patient');
-      }
 
       setShowAddPatientModal(false);
       setNewPatientForm({
@@ -214,8 +218,10 @@ export default function AdminPatientsPage() {
         patientType: 'existing',
       });
       await loadPatients();
-    } catch {
-      setCreatePatientError('Unable to create patient. Check required fields and try again.');
+    } catch (err) {
+      setCreatePatientError(
+        err instanceof ApiError ? err.message : 'Unable to create patient. Please try again.',
+      );
     } finally {
       setIsCreatingPatient(false);
     }
@@ -237,6 +243,15 @@ export default function AdminPatientsPage() {
           {patientsError && <p className="text-red-600 text-sm mt-2">{patientsError}</p>}
         </div>
         <div className="flex items-center space-x-3">
+          {user && MANAGEMENT_ROLES.includes(user.role) && (
+            <Link
+              href="/admin/patients/import"
+              className="flex items-center space-x-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Import</span>
+            </Link>
+          )}
           <button className="flex items-center space-x-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
             <Download className="w-4 h-4" />
             <span>Export</span>
@@ -250,6 +265,8 @@ export default function AdminPatientsPage() {
           </button>
         </div>
       </div>
+
+      <NewPatientSignUps refreshKey={bookings} onBook={setBookingFor} />
 
       {/* Search and Filters */}
       <div className="bg-white rounded-lg border border-gray-200 p-4">
@@ -387,7 +404,7 @@ export default function AdminPatientsPage() {
                           <Pill className="w-4 h-4 text-purple-600" />
                         </div>
                       )}
-                      {patient.has_outstanding_balance && (
+                      {Boolean(patient.has_outstanding_balance) && (
                         <div className="p-1.5 bg-red-100 rounded-lg" title="Outstanding Balance">
                           <DollarSign className="w-4 h-4 text-red-600" />
                         </div>
@@ -428,9 +445,12 @@ export default function AdminPatientsPage() {
                         <User className="w-4 h-4" />
                       </button>
                       <button
-                        onClick={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setBookingFor(patient);
+                        }}
                         className="p-2 text-gray-600 hover:bg-green-50 hover:text-green-600 rounded-lg transition-colors"
-                        title="View Calendar"
+                        title="Book Appointment"
                       >
                         <Calendar className="w-4 h-4" />
                       </button>
@@ -488,6 +508,18 @@ export default function AdminPatientsPage() {
         </div>
       )}
 
+      <AppointmentFormModal
+        isOpen={Boolean(bookingFor)}
+        onClose={() => setBookingFor(null)}
+        practiceId={user?.practiceId ?? ''}
+        userId={user?.id ?? ''}
+        defaultPatient={bookingFor ?? undefined}
+        onSaved={() => {
+          setBookings((n) => n + 1);
+          void loadPatients();
+        }}
+      />
+
       {showAddPatientModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-2xl rounded-xl bg-white shadow-xl">
@@ -535,7 +567,7 @@ export default function AdminPatientsPage() {
                     setNewPatientForm((prev) => ({ ...prev, phone: e.target.value }))
                   }
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  placeholder="+14165551234"
+                  placeholder="416 555 0123"
                 />
               </div>
 
@@ -564,7 +596,6 @@ export default function AdminPatientsPage() {
                 >
                   <option value="existing">Existing</option>
                   <option value="new">New</option>
-                  <option value="phase1_seed">Phase1 Seed</option>
                 </select>
               </div>
 
